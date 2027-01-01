@@ -30677,7 +30677,7 @@ exports.VERSION = '2.11.0';
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.OTLPMetricExporterBase = exports.LowMemoryTemporalitySelector = exports.DeltaTemporalitySelector = exports.CumulativeTemporalitySelector = void 0;
 const core_1 = __nccwpck_require__(24637);
-const sdk_metrics_1 = __nccwpck_require__(89174);
+const sdk_metrics_1 = __nccwpck_require__(69672);
 const OTLPMetricExporterOptions_1 = __nccwpck_require__(92468);
 const otlp_exporter_base_1 = __nccwpck_require__(66909);
 const api_1 = __nccwpck_require__(63914);
@@ -30836,7 +30836,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.OTLPMetricExporter = void 0;
 const OTLPMetricExporterBase_1 = __nccwpck_require__(39161);
 const otlp_transformer_1 = __nccwpck_require__(69107);
-const node_http_1 = __nccwpck_require__(52207);
+const node_http_1 = __nccwpck_require__(74588);
 const semconv_1 = __nccwpck_require__(4617);
 /**
  * OTLP Metric Exporter for Node.js
@@ -30905,6 +30905,4700 @@ exports.OTEL_COMPONENT_TYPE_VALUE_OTLP_HTTP_METRIC_EXPORTER = 'otlp_http_metric_
 
 /***/ }),
 
+/***/ 12458:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isValidName = exports.isDescriptorCompatibleWith = exports.createInstrumentDescriptorWithView = exports.createInstrumentDescriptor = void 0;
+const api_1 = __nccwpck_require__(63914);
+const utils_1 = __nccwpck_require__(67953);
+function createInstrumentDescriptor(name, type, options) {
+    if (!isValidName(name)) {
+        api_1.diag.warn(`Invalid metric name: "${name}". The metric name should be a ASCII string with a length no greater than 255 characters.`);
+    }
+    return {
+        name,
+        type,
+        description: options?.description ?? '',
+        unit: options?.unit ?? '',
+        valueType: options?.valueType ?? api_1.ValueType.DOUBLE,
+        advice: options?.advice ?? {},
+    };
+}
+exports.createInstrumentDescriptor = createInstrumentDescriptor;
+function createInstrumentDescriptorWithView(view, instrument) {
+    return {
+        name: view.name ?? instrument.name,
+        description: view.description ?? instrument.description,
+        type: instrument.type,
+        unit: instrument.unit,
+        valueType: instrument.valueType,
+        advice: instrument.advice,
+    };
+}
+exports.createInstrumentDescriptorWithView = createInstrumentDescriptorWithView;
+function isDescriptorCompatibleWith(descriptor, otherDescriptor) {
+    // Names are case-insensitive strings.
+    return ((0, utils_1.equalsCaseInsensitive)(descriptor.name, otherDescriptor.name) &&
+        descriptor.unit === otherDescriptor.unit &&
+        descriptor.type === otherDescriptor.type &&
+        descriptor.valueType === otherDescriptor.valueType);
+}
+exports.isDescriptorCompatibleWith = isDescriptorCompatibleWith;
+// ASCII string with a length no greater than 255 characters.
+// NB: the first character counted separately from the rest.
+const NAME_REGEXP = /^[a-z][a-z0-9_.\-/]{0,254}$/i;
+function isValidName(name) {
+    return NAME_REGEXP.test(name);
+}
+exports.isValidName = isValidName;
+//# sourceMappingURL=InstrumentDescriptor.js.map
+
+/***/ }),
+
+/***/ 83098:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isObservableInstrument = exports.ObservableUpDownCounterInstrument = exports.ObservableGaugeInstrument = exports.ObservableCounterInstrument = exports.ObservableInstrument = exports.HistogramInstrument = exports.GaugeInstrument = exports.CounterInstrument = exports.UpDownCounterInstrument = exports.SyncInstrument = void 0;
+const api_1 = __nccwpck_require__(63914);
+class SyncInstrument {
+    _writableMetricStorage;
+    _descriptor;
+    constructor(writableMetricStorage, descriptor) {
+        this._writableMetricStorage = writableMetricStorage;
+        this._descriptor = descriptor;
+    }
+    _record(value, attributes = {}, context) {
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        if (this._descriptor.valueType === api_1.ValueType.INT &&
+            !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._descriptor.name}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        this._writableMetricStorage.record(value, attributes, context, Date.now());
+    }
+}
+exports.SyncInstrument = SyncInstrument;
+/**
+ * The class implements {@link UpDownCounter} interface.
+ */
+class UpDownCounterInstrument extends SyncInstrument {
+    /**
+     * Increment value of counter by the input. Inputs may be negative.
+     */
+    add(value, attributes, ctx) {
+        this._record(value, attributes, ctx);
+    }
+}
+exports.UpDownCounterInstrument = UpDownCounterInstrument;
+/**
+ * The class implements {@link Counter} interface.
+ */
+class CounterInstrument extends SyncInstrument {
+    /**
+     * Increment value of counter by the input. Inputs may not be negative.
+     */
+    add(value, attributes, ctx) {
+        if (value < 0) {
+            api_1.diag.warn(`negative value provided to counter ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        this._record(value, attributes, ctx);
+    }
+}
+exports.CounterInstrument = CounterInstrument;
+/**
+ * The class implements {@link Gauge} interface.
+ */
+class GaugeInstrument extends SyncInstrument {
+    /**
+     * Records a measurement.
+     */
+    record(value, attributes, ctx) {
+        this._record(value, attributes, ctx);
+    }
+}
+exports.GaugeInstrument = GaugeInstrument;
+/**
+ * The class implements {@link Histogram} interface.
+ */
+class HistogramInstrument extends SyncInstrument {
+    /**
+     * Records a measurement. Value of the measurement must not be negative.
+     */
+    record(value, attributes, ctx) {
+        if (value < 0) {
+            api_1.diag.warn(`negative value provided to histogram ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        this._record(value, attributes, ctx);
+    }
+}
+exports.HistogramInstrument = HistogramInstrument;
+class ObservableInstrument {
+    /** @internal */
+    _metricStorages;
+    /** @internal */
+    _descriptor;
+    _observableRegistry;
+    constructor(descriptor, metricStorages, observableRegistry) {
+        this._descriptor = descriptor;
+        this._metricStorages = metricStorages;
+        this._observableRegistry = observableRegistry;
+    }
+    /**
+     * @see {Observable.addCallback}
+     */
+    addCallback(callback) {
+        this._observableRegistry.addCallback(callback, this);
+    }
+    /**
+     * @see {Observable.removeCallback}
+     */
+    removeCallback(callback) {
+        this._observableRegistry.removeCallback(callback, this);
+    }
+}
+exports.ObservableInstrument = ObservableInstrument;
+class ObservableCounterInstrument extends ObservableInstrument {
+}
+exports.ObservableCounterInstrument = ObservableCounterInstrument;
+class ObservableGaugeInstrument extends ObservableInstrument {
+}
+exports.ObservableGaugeInstrument = ObservableGaugeInstrument;
+class ObservableUpDownCounterInstrument extends ObservableInstrument {
+}
+exports.ObservableUpDownCounterInstrument = ObservableUpDownCounterInstrument;
+function isObservableInstrument(it) {
+    return it instanceof ObservableInstrument;
+}
+exports.isObservableInstrument = isObservableInstrument;
+//# sourceMappingURL=Instruments.js.map
+
+/***/ }),
+
+/***/ 87733:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.Meter = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(12458);
+const Instruments_1 = __nccwpck_require__(83098);
+const MetricData_1 = __nccwpck_require__(74575);
+/**
+ * This class implements the {@link IMeter} interface.
+ */
+class Meter {
+    _meterSharedState;
+    constructor(meterSharedState) {
+        this._meterSharedState = meterSharedState;
+    }
+    /**
+     * Create a {@link Gauge} instrument.
+     */
+    createGauge(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.GAUGE, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.GaugeInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link Histogram} instrument.
+     */
+    createHistogram(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.HISTOGRAM, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.HistogramInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link Counter} instrument.
+     */
+    createCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.COUNTER, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.CounterInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link UpDownCounter} instrument.
+     */
+    createUpDownCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.UP_DOWN_COUNTER, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.UpDownCounterInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link ObservableGauge} instrument.
+     */
+    createObservableGauge(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_GAUGE, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableGaugeInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * Create a {@link ObservableCounter} instrument.
+     */
+    createObservableCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_COUNTER, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * Create a {@link ObservableUpDownCounter} instrument.
+     */
+    createObservableUpDownCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableUpDownCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * @see {@link Meter.addBatchObservableCallback}
+     */
+    addBatchObservableCallback(callback, observables) {
+        this._meterSharedState.observableRegistry.addBatchCallback(callback, observables);
+    }
+    /**
+     * @see {@link Meter.removeBatchObservableCallback}
+     */
+    removeBatchObservableCallback(callback, observables) {
+        this._meterSharedState.observableRegistry.removeBatchCallback(callback, observables);
+    }
+}
+exports.Meter = Meter;
+//# sourceMappingURL=Meter.js.map
+
+/***/ }),
+
+/***/ 4636:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterProvider = void 0;
+const api_1 = __nccwpck_require__(63914);
+const resources_1 = __nccwpck_require__(75647);
+const MetricReader_1 = __nccwpck_require__(74152);
+const MeterProviderSharedState_1 = __nccwpck_require__(48906);
+const MetricCollector_1 = __nccwpck_require__(73885);
+const View_1 = __nccwpck_require__(85519);
+/**
+ * This class implements the {@link MeterProvider} interface.
+ */
+class MeterProvider {
+    _sharedState;
+    _shutdown = false;
+    constructor(options) {
+        this._sharedState = new MeterProviderSharedState_1.MeterProviderSharedState(options?.resource ?? (0, resources_1.defaultResource)());
+        if (options?.views != null && options.views.length > 0) {
+            for (const viewOption of options.views) {
+                this._sharedState.viewRegistry.addView(new View_1.View(viewOption));
+            }
+        }
+        if (options?.readers != null && options.readers.length > 0) {
+            for (const metricReader of options.readers) {
+                const collector = new MetricCollector_1.MetricCollector(this._sharedState, metricReader);
+                metricReader.setMetricProducer(collector);
+                this._sharedState.metricCollectors.push(collector);
+                if (options.sdkMetricsEnabled && metricReader instanceof MetricReader_1.MetricReader) {
+                    metricReader._setSelfObsMeterProvider(this);
+                }
+            }
+        }
+    }
+    /**
+     * Get a meter with the configuration of the MeterProvider.
+     */
+    getMeter(name, version = '', options = {}) {
+        // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/sdk.md#meter-creation
+        if (this._shutdown) {
+            api_1.diag.warn('A shutdown MeterProvider cannot provide a Meter');
+            return (0, api_1.createNoopMeter)();
+        }
+        return this._sharedState.getMeterSharedState({
+            name,
+            version,
+            schemaUrl: options.schemaUrl,
+        }).meter;
+    }
+    /**
+     * Shut down the MeterProvider and all registered
+     * MetricReaders.
+     *
+     * Returns a promise which is resolved when all flushes are complete.
+     */
+    async shutdown(options) {
+        if (this._shutdown) {
+            api_1.diag.warn('shutdown may only be called once per MeterProvider');
+            return;
+        }
+        this._shutdown = true;
+        await Promise.all(this._sharedState.metricCollectors.map(collector => {
+            return collector.shutdown(options);
+        }));
+    }
+    /**
+     * Notifies all registered MetricReaders to flush any buffered data.
+     *
+     * Returns a promise which is resolved when all flushes are complete.
+     */
+    async forceFlush(options) {
+        // do not flush after shutdown
+        if (this._shutdown) {
+            api_1.diag.warn('invalid attempt to force flush after MeterProvider shutdown');
+            return;
+        }
+        await Promise.all(this._sharedState.metricCollectors.map(collector => {
+            return collector.forceFlush(options);
+        }));
+    }
+}
+exports.MeterProvider = MeterProvider;
+//# sourceMappingURL=MeterProvider.js.map
+
+/***/ }),
+
+/***/ 63290:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.BatchObservableResultImpl = exports.ObservableResultImpl = void 0;
+const api_1 = __nccwpck_require__(63914);
+const HashMap_1 = __nccwpck_require__(32600);
+const Instruments_1 = __nccwpck_require__(83098);
+/**
+ * The class implements {@link ObservableResult} interface.
+ */
+class ObservableResultImpl {
+    /**
+     * @internal
+     */
+    _buffer = new HashMap_1.AttributeHashMap();
+    _instrumentName;
+    _valueType;
+    constructor(instrumentName, valueType) {
+        this._instrumentName = instrumentName;
+        this._valueType = valueType;
+    }
+    /**
+     * Observe a measurement of the value associated with the given attributes.
+     */
+    observe(value, attributes = {}) {
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${this._instrumentName}: ${value}`);
+            return;
+        }
+        if (this._valueType === api_1.ValueType.INT && !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._instrumentName}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        this._buffer.set(attributes, value);
+    }
+}
+exports.ObservableResultImpl = ObservableResultImpl;
+/**
+ * The class implements {@link BatchObservableCallback} interface.
+ */
+class BatchObservableResultImpl {
+    /**
+     * @internal
+     */
+    _buffer = new Map();
+    /**
+     * Observe a measurement of the value associated with the given attributes.
+     */
+    observe(metric, value, attributes = {}) {
+        if (!(0, Instruments_1.isObservableInstrument)(metric)) {
+            return;
+        }
+        let map = this._buffer.get(metric);
+        if (map == null) {
+            map = new HashMap_1.AttributeHashMap();
+            this._buffer.set(metric, map);
+        }
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${metric._descriptor.name}: ${value}`);
+            return;
+        }
+        if (metric._descriptor.valueType === api_1.ValueType.INT &&
+            !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${metric._descriptor.name}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        map.set(attributes, value);
+    }
+}
+exports.BatchObservableResultImpl = BatchObservableResultImpl;
+//# sourceMappingURL=ObservableResult.js.map
+
+/***/ }),
+
+/***/ 72871:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DropAggregator = void 0;
+const types_1 = __nccwpck_require__(34241);
+/** Basic aggregator for None which keeps no recorded value. */
+class DropAggregator {
+    kind = types_1.AggregatorKind.DROP;
+    createAccumulation() {
+        return undefined;
+    }
+    merge(_previous, _delta) {
+        return undefined;
+    }
+    diff(_previous, _current) {
+        return undefined;
+    }
+    toMetricData(_descriptor, _aggregationTemporality, _accumulationByAttributes, _endTime) {
+        return undefined;
+    }
+}
+exports.DropAggregator = DropAggregator;
+//# sourceMappingURL=Drop.js.map
+
+/***/ }),
+
+/***/ 56289:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = void 0;
+const types_1 = __nccwpck_require__(34241);
+const MetricData_1 = __nccwpck_require__(74575);
+const api_1 = __nccwpck_require__(63914);
+const Buckets_1 = __nccwpck_require__(16176);
+const getMapping_1 = __nccwpck_require__(93178);
+const util_1 = __nccwpck_require__(60287);
+// HighLow is a utility class used for computing a common scale for
+// two exponential histogram accumulations
+class HighLow {
+    static combine(h1, h2) {
+        return new HighLow(Math.min(h1.low, h2.low), Math.max(h1.high, h2.high));
+    }
+    low;
+    high;
+    constructor(low, high) {
+        this.low = low;
+        this.high = high;
+    }
+}
+const MAX_SCALE = 20;
+const DEFAULT_MAX_SIZE = 160;
+const MIN_MAX_SIZE = 2;
+class ExponentialHistogramAccumulation {
+    startTime;
+    _maxSize;
+    _recordMinMax;
+    _sum;
+    _count;
+    _zeroCount;
+    _min;
+    _max;
+    _positive;
+    _negative;
+    _mapping;
+    constructor(startTime, maxSize = DEFAULT_MAX_SIZE, recordMinMax = true, sum = 0, count = 0, zeroCount = 0, min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY, positive = new Buckets_1.Buckets(), negative = new Buckets_1.Buckets(), mapping = (0, getMapping_1.getMapping)(MAX_SCALE)) {
+        this.startTime = startTime;
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+        this._sum = sum;
+        this._count = count;
+        this._zeroCount = zeroCount;
+        this._min = min;
+        this._max = max;
+        this._positive = positive;
+        this._negative = negative;
+        this._mapping = mapping;
+        if (this._maxSize < MIN_MAX_SIZE) {
+            api_1.diag.warn(`Exponential Histogram Max Size set to ${this._maxSize}, \
+                changing to the minimum size of: ${MIN_MAX_SIZE}`);
+            this._maxSize = MIN_MAX_SIZE;
+        }
+    }
+    /**
+     * record updates a histogram with a single count
+     * @param {Number} value
+     */
+    record(value) {
+        this.updateByIncrement(value, 1);
+    }
+    /**
+     * Sets the start time for this accumulation
+     * @param {HrTime} startTime
+     */
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    /**
+     * Returns the datapoint representation of this accumulation
+     * @param {HrTime} startTime
+     */
+    toPointValue() {
+        return {
+            hasMinMax: this._recordMinMax,
+            min: this.min,
+            max: this.max,
+            sum: this.sum,
+            positive: {
+                offset: this.positive.offset,
+                bucketCounts: this.positive.counts(),
+            },
+            negative: {
+                offset: this.negative.offset,
+                bucketCounts: this.negative.counts(),
+            },
+            count: this.count,
+            scale: this.scale,
+            zeroCount: this.zeroCount,
+        };
+    }
+    /**
+     * @returns {Number} The sum of values recorded by this accumulation
+     */
+    get sum() {
+        return this._sum;
+    }
+    /**
+     * @returns {Number} The minimum value recorded by this accumulation
+     */
+    get min() {
+        return this._min;
+    }
+    /**
+     * @returns {Number} The maximum value recorded by this accumulation
+     */
+    get max() {
+        return this._max;
+    }
+    /**
+     * @returns {Number} The count of values recorded by this accumulation
+     */
+    get count() {
+        return this._count;
+    }
+    /**
+     * @returns {Number} The number of 0 values recorded by this accumulation
+     */
+    get zeroCount() {
+        return this._zeroCount;
+    }
+    /**
+     * @returns {Number} The scale used by this accumulation
+     */
+    get scale() {
+        if (this._count === this._zeroCount) {
+            // all zeros! scale doesn't matter, use zero
+            return 0;
+        }
+        return this._mapping.scale;
+    }
+    /**
+     * positive holds the positive values
+     * @returns {Buckets}
+     */
+    get positive() {
+        return this._positive;
+    }
+    /**
+     * negative holds the negative values by their absolute value
+     * @returns {Buckets}
+     */
+    get negative() {
+        return this._negative;
+    }
+    /**
+     * updateByIncr supports updating a histogram with a non-negative
+     * increment.
+     * @param value
+     * @param increment
+     */
+    updateByIncrement(value, increment) {
+        // Drop NaN and ±Infinity: they belong in no bucket, are not zero, and would
+        // corrupt sum/min/max.
+        if (!Number.isFinite(value)) {
+            return;
+        }
+        if (value > this._max) {
+            this._max = value;
+        }
+        if (value < this._min) {
+            this._min = value;
+        }
+        this._count += increment;
+        if (value === 0) {
+            this._zeroCount += increment;
+            return;
+        }
+        this._sum += value * increment;
+        if (value > 0) {
+            this._updateBuckets(this._positive, value, increment);
+        }
+        else {
+            this._updateBuckets(this._negative, -value, increment);
+        }
+    }
+    /**
+     * merge combines data from previous value into self
+     * @param {ExponentialHistogramAccumulation} previous
+     */
+    merge(previous) {
+        if (this._count === 0) {
+            this._min = previous.min;
+            this._max = previous.max;
+        }
+        else if (previous.count !== 0) {
+            if (previous.min < this.min) {
+                this._min = previous.min;
+            }
+            if (previous.max > this.max) {
+                this._max = previous.max;
+            }
+        }
+        this.startTime = previous.startTime;
+        this._sum += previous.sum;
+        this._count += previous.count;
+        this._zeroCount += previous.zeroCount;
+        const minScale = this._minScale(previous);
+        this._downscale(this.scale - minScale);
+        this._mergeBuckets(this.positive, previous, previous.positive, minScale);
+        this._mergeBuckets(this.negative, previous, previous.negative, minScale);
+    }
+    /**
+     * diff subtracts other from self
+     * @param {ExponentialHistogramAccumulation} other
+     */
+    diff(other) {
+        this._min = Infinity;
+        this._max = -Infinity;
+        this._sum -= other.sum;
+        this._count -= other.count;
+        this._zeroCount -= other.zeroCount;
+        const minScale = this._minScale(other);
+        this._downscale(this.scale - minScale);
+        this._diffBuckets(this.positive, other, other.positive, minScale);
+        this._diffBuckets(this.negative, other, other.negative, minScale);
+    }
+    /**
+     * clone returns a deep copy of self
+     * @returns {ExponentialHistogramAccumulation}
+     */
+    clone() {
+        return new ExponentialHistogramAccumulation(this.startTime, this._maxSize, this._recordMinMax, this._sum, this._count, this._zeroCount, this._min, this._max, this.positive.clone(), this.negative.clone(), this._mapping);
+    }
+    /**
+     * _updateBuckets maps the incoming value to a bucket index for the current
+     * scale. If the bucket index is outside of the range of the backing array,
+     * it will rescale the backing array and update the mapping for the new scale.
+     */
+    _updateBuckets(buckets, value, increment) {
+        let index = this._mapping.mapToIndex(value);
+        // rescale the mapping if needed
+        let rescalingNeeded = false;
+        let high = 0;
+        let low = 0;
+        if (buckets.length === 0) {
+            buckets.indexStart = index;
+            buckets.indexEnd = buckets.indexStart;
+            buckets.indexBase = buckets.indexStart;
+        }
+        else if (index < buckets.indexStart &&
+            buckets.indexEnd - index >= this._maxSize) {
+            rescalingNeeded = true;
+            low = index;
+            high = buckets.indexEnd;
+        }
+        else if (index > buckets.indexEnd &&
+            index - buckets.indexStart >= this._maxSize) {
+            rescalingNeeded = true;
+            low = buckets.indexStart;
+            high = index;
+        }
+        // rescale and compute index at new scale
+        if (rescalingNeeded) {
+            const change = this._changeScale(high, low);
+            this._downscale(change);
+            index = this._mapping.mapToIndex(value);
+        }
+        this._incrementIndexBy(buckets, index, increment);
+    }
+    /**
+     * _incrementIndexBy increments the count of the bucket specified by `index`.
+     * If the index is outside of the range [buckets.indexStart, buckets.indexEnd]
+     * the boundaries of the backing array will be adjusted and more buckets will
+     * be added if needed.
+     */
+    _incrementIndexBy(buckets, index, increment) {
+        if (increment === 0) {
+            // nothing to do for a zero increment, can happen during a merge operation
+            return;
+        }
+        if (buckets.length === 0) {
+            buckets.indexStart = buckets.indexEnd = buckets.indexBase = index;
+        }
+        if (index < buckets.indexStart) {
+            const span = buckets.indexEnd - index;
+            if (span >= buckets.backing.length) {
+                this._grow(buckets, span + 1);
+            }
+            buckets.indexStart = index;
+        }
+        else if (index > buckets.indexEnd) {
+            const span = index - buckets.indexStart;
+            if (span >= buckets.backing.length) {
+                this._grow(buckets, span + 1);
+            }
+            buckets.indexEnd = index;
+        }
+        let bucketIndex = index - buckets.indexBase;
+        if (bucketIndex < 0) {
+            bucketIndex += buckets.backing.length;
+        }
+        buckets.incrementBucket(bucketIndex, increment);
+    }
+    /**
+     * grow resizes the backing array by doubling in size up to maxSize.
+     * This extends the array with a bunch of zeros and copies the
+     * existing counts to the same position.
+     */
+    _grow(buckets, needed) {
+        const size = buckets.backing.length;
+        const bias = buckets.indexBase - buckets.indexStart;
+        const oldPositiveLimit = size - bias;
+        let newSize = (0, util_1.nextGreaterSquare)(needed);
+        if (newSize > this._maxSize) {
+            newSize = this._maxSize;
+        }
+        const newPositiveLimit = newSize - bias;
+        buckets.backing.growTo(newSize, oldPositiveLimit, newPositiveLimit);
+    }
+    /**
+     * _changeScale computes how much downscaling is needed by shifting the
+     * high and low values until they are separated by no more than size.
+     */
+    _changeScale(high, low) {
+        let change = 0;
+        while (high - low >= this._maxSize) {
+            high >>= 1;
+            low >>= 1;
+            change++;
+        }
+        return change;
+    }
+    /**
+     * _downscale subtracts `change` from the current mapping scale.
+     */
+    _downscale(change) {
+        if (change === 0) {
+            return;
+        }
+        if (change < 0) {
+            // Note: this should be impossible. If we get here it's because
+            // there is a bug in the implementation.
+            throw new Error(`impossible change of scale: ${this.scale}`);
+        }
+        const newScale = this._mapping.scale - change;
+        this._positive.downscale(change);
+        this._negative.downscale(change);
+        this._mapping = (0, getMapping_1.getMapping)(newScale);
+    }
+    /**
+     * _minScale is used by diff and merge to compute an ideal combined scale
+     */
+    _minScale(other) {
+        const minScale = Math.min(this.scale, other.scale);
+        const highLowPos = HighLow.combine(this._highLowAtScale(this.positive, this.scale, minScale), this._highLowAtScale(other.positive, other.scale, minScale));
+        const highLowNeg = HighLow.combine(this._highLowAtScale(this.negative, this.scale, minScale), this._highLowAtScale(other.negative, other.scale, minScale));
+        return Math.min(minScale - this._changeScale(highLowPos.high, highLowPos.low), minScale - this._changeScale(highLowNeg.high, highLowNeg.low));
+    }
+    /**
+     * _highLowAtScale is used by diff and merge to compute an ideal combined scale.
+     */
+    _highLowAtScale(buckets, currentScale, newScale) {
+        if (buckets.length === 0) {
+            return new HighLow(0, -1);
+        }
+        const shift = currentScale - newScale;
+        return new HighLow(buckets.indexStart >> shift, buckets.indexEnd >> shift);
+    }
+    /**
+     * _mergeBuckets translates index values from another histogram and
+     * adds the values into the corresponding buckets of this histogram.
+     */
+    _mergeBuckets(ours, other, theirs, scale) {
+        const theirOffset = theirs.offset;
+        const theirChange = other.scale - scale;
+        for (let i = 0; i < theirs.length; i++) {
+            this._incrementIndexBy(ours, (theirOffset + i) >> theirChange, theirs.at(i));
+        }
+    }
+    /**
+     * _diffBuckets translates index values from another histogram and
+     * subtracts the values in the corresponding buckets of this histogram.
+     */
+    _diffBuckets(ours, other, theirs, scale) {
+        const theirOffset = theirs.offset;
+        const theirChange = other.scale - scale;
+        for (let i = 0; i < theirs.length; i++) {
+            const ourIndex = (theirOffset + i) >> theirChange;
+            let bucketIndex = ourIndex - ours.indexBase;
+            if (bucketIndex < 0) {
+                bucketIndex += ours.backing.length;
+            }
+            ours.decrementBucket(bucketIndex, theirs.at(i));
+        }
+        ours.trim();
+    }
+}
+exports.ExponentialHistogramAccumulation = ExponentialHistogramAccumulation;
+/**
+ * Aggregator for ExponentialHistogramAccumulations
+ */
+class ExponentialHistogramAggregator {
+    kind = types_1.AggregatorKind.EXPONENTIAL_HISTOGRAM;
+    _maxSize;
+    _recordMinMax;
+    /**
+     * @param _maxSize Maximum number of buckets for each of the positive
+     *    and negative ranges, exclusive of the zero-bucket.
+     * @param _recordMinMax If set to true, min and max will be recorded.
+     *    Otherwise, min and max will not be recorded.
+     */
+    constructor(maxSize, recordMinMax) {
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+    }
+    createAccumulation(startTime) {
+        return new ExponentialHistogramAccumulation(startTime, this._maxSize, this._recordMinMax);
+    }
+    /**
+     * Return the result of the merge of two exponential histogram accumulations.
+     */
+    merge(previous, delta) {
+        const result = delta.clone();
+        result.merge(previous);
+        return result;
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const result = current.clone();
+        result.diff(previous);
+        return result;
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.EXPONENTIAL_HISTOGRAM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                const pointValue = accumulation.toPointValue();
+                // determine if instrument allows negative values.
+                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: {
+                        min: pointValue.hasMinMax ? pointValue.min : undefined,
+                        max: pointValue.hasMinMax ? pointValue.max : undefined,
+                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
+                        positive: {
+                            offset: pointValue.positive.offset,
+                            bucketCounts: pointValue.positive.bucketCounts,
+                        },
+                        negative: {
+                            offset: pointValue.negative.offset,
+                            bucketCounts: pointValue.negative.bucketCounts,
+                        },
+                        count: pointValue.count,
+                        scale: pointValue.scale,
+                        zeroCount: pointValue.zeroCount,
+                    },
+                };
+            }),
+        };
+    }
+}
+exports.ExponentialHistogramAggregator = ExponentialHistogramAggregator;
+//# sourceMappingURL=ExponentialHistogram.js.map
+
+/***/ }),
+
+/***/ 58830:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.HistogramAggregator = exports.HistogramAccumulation = void 0;
+const types_1 = __nccwpck_require__(34241);
+const MetricData_1 = __nccwpck_require__(74575);
+const utils_1 = __nccwpck_require__(67953);
+function createNewEmptyCheckpoint(boundaries) {
+    const counts = boundaries.map(() => 0);
+    counts.push(0);
+    return {
+        buckets: {
+            boundaries,
+            counts,
+        },
+        sum: 0,
+        count: 0,
+        hasMinMax: false,
+        min: Infinity,
+        max: -Infinity,
+    };
+}
+class HistogramAccumulation {
+    startTime;
+    _boundaries;
+    _recordMinMax;
+    _current;
+    constructor(startTime, boundaries, recordMinMax = true, current = createNewEmptyCheckpoint(boundaries)) {
+        this.startTime = startTime;
+        this._boundaries = boundaries;
+        this._recordMinMax = recordMinMax;
+        this._current = current;
+    }
+    record(value) {
+        // NaN does not fall into any bucket, is not zero and should not be counted,
+        // NaN is never greater than max nor less than min, therefore return as there's nothing for us to do.
+        if (Number.isNaN(value)) {
+            return;
+        }
+        this._current.count += 1;
+        this._current.sum += value;
+        if (this._recordMinMax) {
+            this._current.min = Math.min(value, this._current.min);
+            this._current.max = Math.max(value, this._current.max);
+            this._current.hasMinMax = true;
+        }
+        const idx = (0, utils_1.binarySearchUB)(this._boundaries, value);
+        this._current.buckets.counts[idx] += 1;
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.HistogramAccumulation = HistogramAccumulation;
+/**
+ * Basic aggregator which observes events and counts them in pre-defined buckets
+ * and provides the total sum and count of all observations.
+ */
+class HistogramAggregator {
+    kind = types_1.AggregatorKind.HISTOGRAM;
+    _boundaries;
+    _recordMinMax;
+    /**
+     * @param _boundaries sorted upper bounds of recorded values.
+     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+     */
+    constructor(boundaries, recordMinMax) {
+        this._boundaries = boundaries;
+        this._recordMinMax = recordMinMax;
+    }
+    createAccumulation(startTime) {
+        return new HistogramAccumulation(startTime, this._boundaries, this._recordMinMax);
+    }
+    /**
+     * Return the result of the merge of two histogram accumulations. As long as one Aggregator
+     * instance produces all Accumulations with constant boundaries we don't need to worry about
+     * merging accumulations with different boundaries.
+     */
+    merge(previous, delta) {
+        const previousValue = previous.toPointValue();
+        const deltaValue = delta.toPointValue();
+        const previousCounts = previousValue.buckets.counts;
+        const deltaCounts = deltaValue.buckets.counts;
+        const mergedCounts = new Array(previousCounts.length);
+        for (let idx = 0; idx < previousCounts.length; idx++) {
+            mergedCounts[idx] = previousCounts[idx] + deltaCounts[idx];
+        }
+        let min = Infinity;
+        let max = -Infinity;
+        if (this._recordMinMax) {
+            if (previousValue.hasMinMax && deltaValue.hasMinMax) {
+                min = Math.min(previousValue.min, deltaValue.min);
+                max = Math.max(previousValue.max, deltaValue.max);
+            }
+            else if (previousValue.hasMinMax) {
+                min = previousValue.min;
+                max = previousValue.max;
+            }
+            else if (deltaValue.hasMinMax) {
+                min = deltaValue.min;
+                max = deltaValue.max;
+            }
+        }
+        return new HistogramAccumulation(previous.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+            buckets: {
+                boundaries: previousValue.buckets.boundaries,
+                counts: mergedCounts,
+            },
+            count: previousValue.count + deltaValue.count,
+            sum: previousValue.sum + deltaValue.sum,
+            hasMinMax: this._recordMinMax &&
+                (previousValue.hasMinMax || deltaValue.hasMinMax),
+            min: min,
+            max: max,
+        });
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const previousValue = previous.toPointValue();
+        const currentValue = current.toPointValue();
+        const previousCounts = previousValue.buckets.counts;
+        const currentCounts = currentValue.buckets.counts;
+        const diffedCounts = new Array(previousCounts.length);
+        for (let idx = 0; idx < previousCounts.length; idx++) {
+            diffedCounts[idx] = currentCounts[idx] - previousCounts[idx];
+        }
+        return new HistogramAccumulation(current.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+            buckets: {
+                boundaries: previousValue.buckets.boundaries,
+                counts: diffedCounts,
+            },
+            count: currentValue.count - previousValue.count,
+            sum: currentValue.sum - previousValue.sum,
+            hasMinMax: false,
+            min: Infinity,
+            max: -Infinity,
+        });
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.HISTOGRAM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                const pointValue = accumulation.toPointValue();
+                // determine if instrument allows negative values.
+                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: {
+                        min: pointValue.hasMinMax ? pointValue.min : undefined,
+                        max: pointValue.hasMinMax ? pointValue.max : undefined,
+                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
+                        buckets: pointValue.buckets,
+                        count: pointValue.count,
+                    },
+                };
+            }),
+        };
+    }
+}
+exports.HistogramAggregator = HistogramAggregator;
+//# sourceMappingURL=Histogram.js.map
+
+/***/ }),
+
+/***/ 38501:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.LastValueAggregator = exports.LastValueAccumulation = void 0;
+const types_1 = __nccwpck_require__(34241);
+const core_1 = __nccwpck_require__(24637);
+const MetricData_1 = __nccwpck_require__(74575);
+class LastValueAccumulation {
+    startTime;
+    _current;
+    sampleTime;
+    constructor(startTime, current = 0, sampleTime = [0, 0]) {
+        this.startTime = startTime;
+        this._current = current;
+        this.sampleTime = sampleTime;
+    }
+    record(value) {
+        this._current = value;
+        this.sampleTime = (0, core_1.millisToHrTime)(Date.now());
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.LastValueAccumulation = LastValueAccumulation;
+/** Basic aggregator which calculates a LastValue from individual measurements. */
+class LastValueAggregator {
+    kind = types_1.AggregatorKind.LAST_VALUE;
+    createAccumulation(startTime) {
+        return new LastValueAccumulation(startTime);
+    }
+    /**
+     * Returns the result of the merge of the given accumulations.
+     *
+     * Return the newly captured (delta) accumulation for LastValueAggregator.
+     */
+    merge(previous, delta) {
+        // nanoseconds may lose precisions.
+        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(delta.sampleTime) >=
+            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
+            ? delta
+            : previous;
+        return new LastValueAccumulation(previous.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     *
+     * A delta aggregation is not meaningful to LastValueAggregator, just return
+     * the newly captured (delta) accumulation for LastValueAggregator.
+     */
+    diff(previous, current) {
+        // nanoseconds may lose precisions.
+        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(current.sampleTime) >=
+            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
+            ? current
+            : previous;
+        return new LastValueAccumulation(current.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.GAUGE,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: accumulation.toPointValue(),
+                };
+            }),
+        };
+    }
+}
+exports.LastValueAggregator = LastValueAggregator;
+//# sourceMappingURL=LastValue.js.map
+
+/***/ }),
+
+/***/ 82683:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SumAggregator = exports.SumAccumulation = void 0;
+const types_1 = __nccwpck_require__(34241);
+const MetricData_1 = __nccwpck_require__(74575);
+class SumAccumulation {
+    startTime;
+    monotonic;
+    _current;
+    reset;
+    constructor(startTime, monotonic, current = 0, reset = false) {
+        this.startTime = startTime;
+        this.monotonic = monotonic;
+        this._current = current;
+        this.reset = reset;
+    }
+    record(value) {
+        if (this.monotonic && value < 0) {
+            return;
+        }
+        this._current += value;
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.SumAccumulation = SumAccumulation;
+/** Basic aggregator which calculates a Sum from individual measurements. */
+class SumAggregator {
+    kind = types_1.AggregatorKind.SUM;
+    monotonic;
+    constructor(monotonic) {
+        this.monotonic = monotonic;
+    }
+    createAccumulation(startTime) {
+        return new SumAccumulation(startTime, this.monotonic);
+    }
+    /**
+     * Returns the result of the merge of the given accumulations.
+     */
+    merge(previous, delta) {
+        const prevPv = previous.toPointValue();
+        const deltaPv = delta.toPointValue();
+        if (delta.reset) {
+            return new SumAccumulation(delta.startTime, this.monotonic, deltaPv, delta.reset);
+        }
+        return new SumAccumulation(previous.startTime, this.monotonic, prevPv + deltaPv);
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const prevPv = previous.toPointValue();
+        const currPv = current.toPointValue();
+        /**
+         * If the SumAggregator is a monotonic one and the previous point value is
+         * greater than the current one, a reset is deemed to be happened.
+         * Return the current point value to prevent the value from been reset.
+         */
+        if (this.monotonic && prevPv > currPv) {
+            return new SumAccumulation(current.startTime, this.monotonic, currPv, true);
+        }
+        return new SumAccumulation(current.startTime, this.monotonic, currPv - prevPv);
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.SUM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: accumulation.toPointValue(),
+                };
+            }),
+            isMonotonic: this.monotonic,
+        };
+    }
+}
+exports.SumAggregator = SumAggregator;
+//# sourceMappingURL=Sum.js.map
+
+/***/ }),
+
+/***/ 16176:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.Buckets = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+class Buckets {
+    backing;
+    indexBase;
+    indexStart;
+    indexEnd;
+    /**
+     * The term index refers to the number of the exponential histogram bucket
+     * used to determine its boundaries. The lower boundary of a bucket is
+     * determined by base ** index and the upper boundary of a bucket is
+     * determined by base ** (index + 1). index values are signed to account
+     * for values less than or equal to 1.
+     *
+     * indexBase is the index of the 0th position in the
+     * backing array, i.e., backing[0] is the count
+     * in the bucket with index `indexBase`.
+     *
+     * indexStart is the smallest index value represented
+     * in the backing array.
+     *
+     * indexEnd is the largest index value represented in
+     * the backing array.
+     */
+    constructor(backing = new BucketsBacking(), indexBase = 0, indexStart = 0, indexEnd = 0) {
+        this.backing = backing;
+        this.indexBase = indexBase;
+        this.indexStart = indexStart;
+        this.indexEnd = indexEnd;
+    }
+    /**
+     * Offset is the bucket index of the smallest entry in the counts array
+     * @returns {number}
+     */
+    get offset() {
+        return this.indexStart;
+    }
+    /**
+     * Buckets is a view into the backing array.
+     * @returns {number}
+     */
+    get length() {
+        if (this.backing.length === 0) {
+            return 0;
+        }
+        if (this.indexEnd === this.indexStart && this.at(0) === 0) {
+            return 0;
+        }
+        return this.indexEnd - this.indexStart + 1;
+    }
+    /**
+     * An array of counts, where count[i] carries the count
+     * of the bucket at index (offset+i).  count[i] is the count of
+     * values greater than base^(offset+i) and less than or equal to
+     * base^(offset+i+1).
+     * @returns {number} The logical counts based on the backing array
+     */
+    counts() {
+        return Array.from({ length: this.length }, (_, i) => this.at(i));
+    }
+    /**
+     * At returns the count of the bucket at a position in the logical
+     * array of counts.
+     * @param position
+     * @returns {number}
+     */
+    at(position) {
+        const bias = this.indexBase - this.indexStart;
+        if (position < bias) {
+            position += this.backing.length;
+        }
+        position -= bias;
+        return this.backing.countAt(position);
+    }
+    /**
+     * incrementBucket increments the backing array index by `increment`
+     * @param bucketIndex
+     * @param increment
+     */
+    incrementBucket(bucketIndex, increment) {
+        this.backing.increment(bucketIndex, increment);
+    }
+    /**
+     * decrementBucket decrements the backing array index by `decrement`
+     * if decrement is greater than the current value, it's set to 0.
+     * @param bucketIndex
+     * @param decrement
+     */
+    decrementBucket(bucketIndex, decrement) {
+        this.backing.decrement(bucketIndex, decrement);
+    }
+    /**
+     * trim removes leading and / or trailing zero buckets (which can occur
+     * after diffing two histos) and rotates the backing array so that the
+     * smallest non-zero index is in the 0th position of the backing array
+     */
+    trim() {
+        for (let i = 0; i < this.length; i++) {
+            if (this.at(i) !== 0) {
+                this.indexStart += i;
+                break;
+            }
+            else if (i === this.length - 1) {
+                //the entire array is zeroed out
+                this.indexStart = this.indexEnd = this.indexBase = 0;
+                return;
+            }
+        }
+        for (let i = this.length - 1; i >= 0; i--) {
+            if (this.at(i) !== 0) {
+                this.indexEnd -= this.length - i - 1;
+                break;
+            }
+        }
+        this._rotate();
+    }
+    /**
+     * downscale first rotates, then collapses 2**`by`-to-1 buckets.
+     * @param by
+     */
+    downscale(by) {
+        this._rotate();
+        const size = 1 + this.indexEnd - this.indexStart;
+        const each = 1 << by;
+        let inpos = 0;
+        let outpos = 0;
+        for (let pos = this.indexStart; pos <= this.indexEnd;) {
+            let mod = pos % each;
+            if (mod < 0) {
+                mod += each;
+            }
+            for (let i = mod; i < each && inpos < size; i++) {
+                this._relocateBucket(outpos, inpos);
+                inpos++;
+                pos++;
+            }
+            outpos++;
+        }
+        this.indexStart >>= by;
+        this.indexEnd >>= by;
+        this.indexBase = this.indexStart;
+    }
+    /**
+     * Clone returns a deep copy of Buckets
+     * @returns {Buckets}
+     */
+    clone() {
+        return new Buckets(this.backing.clone(), this.indexBase, this.indexStart, this.indexEnd);
+    }
+    /**
+     * _rotate shifts the backing array contents so that indexStart ==
+     * indexBase to simplify the downscale logic.
+     */
+    _rotate() {
+        const bias = this.indexBase - this.indexStart;
+        if (bias === 0) {
+            return;
+        }
+        else if (bias > 0) {
+            this.backing.reverse(0, this.backing.length);
+            this.backing.reverse(0, bias);
+            this.backing.reverse(bias, this.backing.length);
+        }
+        else {
+            // negative bias, this can happen when diffing two histograms
+            this.backing.reverse(0, this.backing.length);
+            this.backing.reverse(0, this.backing.length + bias);
+        }
+        this.indexBase = this.indexStart;
+    }
+    /**
+     * _relocateBucket adds the count in counts[src] to counts[dest] and
+     * resets count[src] to zero.
+     */
+    _relocateBucket(dest, src) {
+        if (dest === src) {
+            return;
+        }
+        this.incrementBucket(dest, this.backing.emptyBucket(src));
+    }
+}
+exports.Buckets = Buckets;
+/**
+ * BucketsBacking holds the raw buckets and some utility methods to
+ * manage them.
+ */
+class BucketsBacking {
+    _counts;
+    constructor(counts = [0]) {
+        this._counts = counts;
+    }
+    /**
+     * length returns the physical size of the backing array, which
+     * is >= buckets.length()
+     */
+    get length() {
+        return this._counts.length;
+    }
+    /**
+     * countAt returns the count in a specific bucket
+     */
+    countAt(pos) {
+        return this._counts[pos];
+    }
+    /**
+     * growTo grows a backing array and copies old entries
+     * into their correct new positions.
+     */
+    growTo(newSize, oldPositiveLimit, newPositiveLimit) {
+        const tmp = new Array(newSize).fill(0);
+        tmp.splice(newPositiveLimit, this._counts.length - oldPositiveLimit, ...this._counts.slice(oldPositiveLimit));
+        tmp.splice(0, oldPositiveLimit, ...this._counts.slice(0, oldPositiveLimit));
+        this._counts = tmp;
+    }
+    /**
+     * reverse the items in the backing array in the range [from, limit).
+     */
+    reverse(from, limit) {
+        const num = Math.floor((from + limit) / 2) - from;
+        for (let i = 0; i < num; i++) {
+            const tmp = this._counts[from + i];
+            this._counts[from + i] = this._counts[limit - i - 1];
+            this._counts[limit - i - 1] = tmp;
+        }
+    }
+    /**
+     * emptyBucket empties the count from a bucket, for
+     * moving into another.
+     */
+    emptyBucket(src) {
+        const tmp = this._counts[src];
+        this._counts[src] = 0;
+        return tmp;
+    }
+    /**
+     * increments a bucket by `increment`
+     */
+    increment(bucketIndex, increment) {
+        this._counts[bucketIndex] += increment;
+    }
+    /**
+     * decrements a bucket by `decrement`
+     */
+    decrement(bucketIndex, decrement) {
+        if (this._counts[bucketIndex] >= decrement) {
+            this._counts[bucketIndex] -= decrement;
+        }
+        else {
+            // this should not happen, but we're being defensive against
+            // negative counts.
+            this._counts[bucketIndex] = 0;
+        }
+    }
+    /**
+     * clone returns a deep copy of BucketsBacking
+     */
+    clone() {
+        return new BucketsBacking([...this._counts]);
+    }
+}
+//# sourceMappingURL=Buckets.js.map
+
+/***/ }),
+
+/***/ 61413:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExponentMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ieee754 = __nccwpck_require__(72210);
+const util = __nccwpck_require__(60287);
+const types_1 = __nccwpck_require__(66931);
+/**
+ * ExponentMapping implements exponential mapping functions for
+ * scales <=0. For scales > 0 LogarithmMapping should be used.
+ */
+class ExponentMapping {
+    _shift;
+    constructor(scale) {
+        this._shift = -scale;
+    }
+    /**
+     * Maps positive floating point values to indexes corresponding to scale
+     * @param value
+     * @returns {number} index for provided value at the current scale
+     */
+    mapToIndex(value) {
+        if (value < ieee754.MIN_VALUE) {
+            return this._minNormalLowerBoundaryIndex();
+        }
+        const exp = ieee754.getNormalBase2(value);
+        // An exact power of two sits on a bucket boundary; correct by -1 so it
+        // falls into the lower bucket.
+        const correction = ieee754.isPowerOfTwo(value) ? -1 : 0;
+        return (exp + correction) >> this._shift;
+    }
+    /**
+     * Returns the lower bucket boundary for the given index for scale
+     *
+     * @param index
+     * @returns {number}
+     */
+    lowerBoundary(index) {
+        const minIndex = this._minNormalLowerBoundaryIndex();
+        if (index < minIndex) {
+            throw new types_1.MappingError(`underflow: ${index} is < minimum lower boundary: ${minIndex}`);
+        }
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index > maxIndex) {
+            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+        }
+        return util.ldexp(1, index << this._shift);
+    }
+    /**
+     * The scale used by this mapping
+     * @returns {number}
+     */
+    get scale() {
+        if (this._shift === 0) {
+            return 0;
+        }
+        return -this._shift;
+    }
+    _minNormalLowerBoundaryIndex() {
+        let index = ieee754.MIN_NORMAL_EXPONENT >> this._shift;
+        if (this._shift < 2) {
+            index--;
+        }
+        return index;
+    }
+    _maxNormalLowerBoundaryIndex() {
+        return ieee754.MAX_NORMAL_EXPONENT >> this._shift;
+    }
+}
+exports.ExponentMapping = ExponentMapping;
+//# sourceMappingURL=ExponentMapping.js.map
+
+/***/ }),
+
+/***/ 70439:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.LogarithmMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ieee754 = __nccwpck_require__(72210);
+const util = __nccwpck_require__(60287);
+const types_1 = __nccwpck_require__(66931);
+/**
+ * LogarithmMapping implements exponential mapping functions for scale > 0.
+ * For scales <= 0 the exponent mapping should be used.
+ */
+class LogarithmMapping {
+    _scale;
+    _scaleFactor;
+    _inverseFactor;
+    constructor(scale) {
+        this._scale = scale;
+        this._scaleFactor = util.ldexp(Math.LOG2E, scale);
+        this._inverseFactor = util.ldexp(Math.LN2, -scale);
+    }
+    /**
+     * Maps positive floating point values to indexes corresponding to scale
+     * @param value
+     * @returns {number} index for provided value at the current scale
+     */
+    mapToIndex(value) {
+        if (value <= ieee754.MIN_VALUE) {
+            return this._minNormalLowerBoundaryIndex() - 1;
+        }
+        // exact power of two special case
+        if (ieee754.isPowerOfTwo(value)) {
+            const exp = ieee754.getNormalBase2(value);
+            return (exp << this._scale) - 1;
+        }
+        // non-power of two cases. use Math.floor to round the scaled logarithm
+        const index = Math.floor(Math.log(value) * this._scaleFactor);
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index >= maxIndex) {
+            return maxIndex;
+        }
+        return index;
+    }
+    /**
+     * Returns the lower bucket boundary for the given index for scale
+     *
+     * @param index
+     * @returns {number}
+     */
+    lowerBoundary(index) {
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index >= maxIndex) {
+            if (index === maxIndex) {
+                return 2 * Math.exp((index - (1 << this._scale)) / this._scaleFactor);
+            }
+            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+        }
+        const minIndex = this._minNormalLowerBoundaryIndex();
+        if (index <= minIndex) {
+            if (index === minIndex) {
+                return ieee754.MIN_VALUE;
+            }
+            else if (index === minIndex - 1) {
+                return Math.exp((index + (1 << this._scale)) / this._scaleFactor) / 2;
+            }
+            throw new types_1.MappingError(`overflow: ${index} is < minimum lower boundary: ${minIndex}`);
+        }
+        return Math.exp(index * this._inverseFactor);
+    }
+    /**
+     * The scale used by this mapping
+     * @returns {number}
+     */
+    get scale() {
+        return this._scale;
+    }
+    _minNormalLowerBoundaryIndex() {
+        return ieee754.MIN_NORMAL_EXPONENT << this._scale;
+    }
+    _maxNormalLowerBoundaryIndex() {
+        return ((ieee754.MAX_NORMAL_EXPONENT + 1) << this._scale) - 1;
+    }
+}
+exports.LogarithmMapping = LogarithmMapping;
+//# sourceMappingURL=LogarithmMapping.js.map
+
+/***/ }),
+
+/***/ 93178:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ExponentMapping_1 = __nccwpck_require__(61413);
+const LogarithmMapping_1 = __nccwpck_require__(70439);
+const types_1 = __nccwpck_require__(66931);
+const MIN_SCALE = -10;
+const MAX_SCALE = 20;
+const PREBUILT_MAPPINGS = Array.from({ length: 31 }, (_, i) => {
+    if (i > 10) {
+        return new LogarithmMapping_1.LogarithmMapping(i - 10);
+    }
+    return new ExponentMapping_1.ExponentMapping(i - 10);
+});
+/**
+ * getMapping returns an appropriate mapping for the given scale. For scales -10
+ * to 0 the underlying type will be ExponentMapping. For scales 1 to 20 the
+ * underlying type will be LogarithmMapping.
+ * @param scale a number in the range [-10, 20]
+ * @returns {Mapping}
+ */
+function getMapping(scale) {
+    if (scale > MAX_SCALE || scale < MIN_SCALE) {
+        throw new types_1.MappingError(`expected scale >= ${MIN_SCALE} && <= ${MAX_SCALE}, got: ${scale}`);
+    }
+    // mappings are offset by 10. scale -10 is at position 0 and scale 20 is at 30
+    return PREBUILT_MAPPINGS[scale + 10];
+}
+exports.getMapping = getMapping;
+//# sourceMappingURL=getMapping.js.map
+
+/***/ }),
+
+/***/ 72210:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isPowerOfTwo = exports.getNormalBase2 = exports.MIN_VALUE = exports.MAX_NORMAL_EXPONENT = exports.MIN_NORMAL_EXPONENT = void 0;
+/**
+ * The functions and constants in this file allow us to interact
+ * with the internal representation of an IEEE 64-bit floating point
+ * number. We need to work with all 64-bits, thus, care needs to be
+ * taken when working with Javascript's bitwise operators (<<, >>, &,
+ * |, etc) as they truncate operands to 32-bits. In order to work around
+ * this we work with the 64-bits as two 32-bit halves and perform bitwise
+ * operations on each half independently.
+ */
+/**
+ * EXPONENT_MASK is set to 1 for the hi 32-bits of an IEEE 754
+ * floating point exponent: 0x7ff00000.
+ */
+const EXPONENT_MASK = 0x7ff00000;
+/**
+ * SIGNIFICAND_MASK is the mask for the significand portion of the hi 32-bits
+ * of an IEEE 754 double-precision floating-point value: 0xfffff
+ */
+const SIGNIFICAND_MASK = 0xfffff;
+/**
+ * EXPONENT_BIAS is the exponent bias specified for encoding
+ * the IEEE 754 double-precision floating point exponent: 1023
+ */
+const EXPONENT_BIAS = 1023;
+/**
+ * MIN_NORMAL_EXPONENT is the minimum exponent of a normalized
+ * floating point: -1022.
+ */
+exports.MIN_NORMAL_EXPONENT = -EXPONENT_BIAS + 1;
+/**
+ * MAX_NORMAL_EXPONENT is the maximum exponent of a normalized
+ * floating point: 1023.
+ */
+exports.MAX_NORMAL_EXPONENT = EXPONENT_BIAS;
+/**
+ * MIN_VALUE is the smallest normal number
+ */
+exports.MIN_VALUE = Math.pow(2, -1022);
+// A single DataView, allocated once and reused. Sharing the buffer is safe
+// because every read below is synchronous.
+const dv = new DataView(new ArrayBuffer(8));
+/**
+ * floatBits writes value into the shared buffer and returns its two 32-bit
+ * halves.
+ * @param {number} value - the floating point number to read
+ * @returns {{hi: number, lo: number}} the high and low 32-bit halves
+ */
+function floatBits(value) {
+    dv.setFloat64(0, value);
+    return { hi: dv.getUint32(0), lo: dv.getUint32(4) };
+}
+/**
+ * getNormalBase2 extracts the normalized base-2 fractional exponent.
+ * This returns k for the equation f x 2**k where f is
+ * in the range [1, 2).  Note that this function is not called for
+ * subnormal numbers.
+ * @param {number} value - the value to determine normalized base-2 fractional
+ *    exponent for
+ * @returns {number} the normalized base-2 exponent
+ */
+function getNormalBase2(value) {
+    const { hi } = floatBits(value);
+    return ((hi & EXPONENT_MASK) >> 20) - EXPONENT_BIAS;
+}
+exports.getNormalBase2 = getNormalBase2;
+/**
+ * isPowerOfTwo reports whether value is an exact power of two, e.g. its 52-bit
+ * significand is all zeros. Only valid for positive, finite values.
+ * @param {number} value - the floating point number to test
+ * @returns {boolean} true if value is an exact power of two
+ */
+function isPowerOfTwo(value) {
+    const { hi, lo } = floatBits(value);
+    return (hi & SIGNIFICAND_MASK) === 0 && lo === 0;
+}
+exports.isPowerOfTwo = isPowerOfTwo;
+//# sourceMappingURL=ieee754.js.map
+
+/***/ }),
+
+/***/ 66931:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MappingError = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+class MappingError extends Error {
+}
+exports.MappingError = MappingError;
+//# sourceMappingURL=types.js.map
+
+/***/ }),
+
+/***/ 60287:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.nextGreaterSquare = exports.ldexp = void 0;
+/**
+ * Note: other languages provide this as a built in function. This is
+ * a naive, but functionally correct implementation. This is used sparingly,
+ * when creating a new mapping in a running application.
+ *
+ * ldexp returns frac × 2**exp. With the following special cases:
+ *   ldexp(±0, exp) = ±0
+ *   ldexp(±Inf, exp) = ±Inf
+ *   ldexp(NaN, exp) = NaN
+ * @param frac
+ * @param exp
+ * @returns {number}
+ */
+function ldexp(frac, exp) {
+    if (frac === 0 ||
+        frac === Number.POSITIVE_INFINITY ||
+        frac === Number.NEGATIVE_INFINITY ||
+        Number.isNaN(frac)) {
+        return frac;
+    }
+    return frac * Math.pow(2, exp);
+}
+exports.ldexp = ldexp;
+/**
+ * Computes the next power of two that is greater than or equal to v.
+ * This implementation more efficient than, but functionally equivalent
+ * to Math.pow(2, Math.ceil(Math.log(x)/Math.log(2))).
+ * @param v
+ * @returns {number}
+ */
+function nextGreaterSquare(v) {
+    // The following expression computes the least power-of-two
+    // that is >= v.  There are a number of tricky ways to
+    // do this, see https://stackoverflow.com/questions/466204/rounding-up-to-next-power-of-2
+    v--;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+    v++;
+    return v;
+}
+exports.nextGreaterSquare = nextGreaterSquare;
+//# sourceMappingURL=util.js.map
+
+/***/ }),
+
+/***/ 72260:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SumAggregator = exports.SumAccumulation = exports.LastValueAggregator = exports.LastValueAccumulation = exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = exports.HistogramAggregator = exports.HistogramAccumulation = exports.DropAggregator = void 0;
+var Drop_1 = __nccwpck_require__(72871);
+Object.defineProperty(exports, "DropAggregator", ({ enumerable: true, get: function () { return Drop_1.DropAggregator; } }));
+var Histogram_1 = __nccwpck_require__(58830);
+Object.defineProperty(exports, "HistogramAccumulation", ({ enumerable: true, get: function () { return Histogram_1.HistogramAccumulation; } }));
+Object.defineProperty(exports, "HistogramAggregator", ({ enumerable: true, get: function () { return Histogram_1.HistogramAggregator; } }));
+var ExponentialHistogram_1 = __nccwpck_require__(56289);
+Object.defineProperty(exports, "ExponentialHistogramAccumulation", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAccumulation; } }));
+Object.defineProperty(exports, "ExponentialHistogramAggregator", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAggregator; } }));
+var LastValue_1 = __nccwpck_require__(38501);
+Object.defineProperty(exports, "LastValueAccumulation", ({ enumerable: true, get: function () { return LastValue_1.LastValueAccumulation; } }));
+Object.defineProperty(exports, "LastValueAggregator", ({ enumerable: true, get: function () { return LastValue_1.LastValueAggregator; } }));
+var Sum_1 = __nccwpck_require__(82683);
+Object.defineProperty(exports, "SumAccumulation", ({ enumerable: true, get: function () { return Sum_1.SumAccumulation; } }));
+Object.defineProperty(exports, "SumAggregator", ({ enumerable: true, get: function () { return Sum_1.SumAggregator; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 34241:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AggregatorKind = void 0;
+/** The kind of aggregator. */
+var AggregatorKind;
+(function (AggregatorKind) {
+    AggregatorKind[AggregatorKind["DROP"] = 0] = "DROP";
+    AggregatorKind[AggregatorKind["SUM"] = 1] = "SUM";
+    AggregatorKind[AggregatorKind["LAST_VALUE"] = 2] = "LAST_VALUE";
+    AggregatorKind[AggregatorKind["HISTOGRAM"] = 3] = "HISTOGRAM";
+    AggregatorKind[AggregatorKind["EXPONENTIAL_HISTOGRAM"] = 4] = "EXPONENTIAL_HISTOGRAM";
+})(AggregatorKind || (exports.AggregatorKind = AggregatorKind = {}));
+//# sourceMappingURL=types.js.map
+
+/***/ }),
+
+/***/ 67392:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = exports.DEFAULT_AGGREGATION_SELECTOR = void 0;
+const AggregationTemporality_1 = __nccwpck_require__(88831);
+const AggregationOption_1 = __nccwpck_require__(54123);
+const DEFAULT_AGGREGATION_SELECTOR = _instrumentType => {
+    return {
+        type: AggregationOption_1.AggregationType.DEFAULT,
+    };
+};
+exports.DEFAULT_AGGREGATION_SELECTOR = DEFAULT_AGGREGATION_SELECTOR;
+const DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = _instrumentType => AggregationTemporality_1.AggregationTemporality.CUMULATIVE;
+exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+//# sourceMappingURL=AggregationSelector.js.map
+
+/***/ }),
+
+/***/ 88831:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AggregationTemporality = void 0;
+/**
+ * AggregationTemporality indicates the way additive quantities are expressed.
+ */
+var AggregationTemporality;
+(function (AggregationTemporality) {
+    AggregationTemporality[AggregationTemporality["DELTA"] = 0] = "DELTA";
+    AggregationTemporality[AggregationTemporality["CUMULATIVE"] = 1] = "CUMULATIVE";
+})(AggregationTemporality || (exports.AggregationTemporality = AggregationTemporality = {}));
+//# sourceMappingURL=AggregationTemporality.js.map
+
+/***/ }),
+
+/***/ 10179:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ConsoleMetricExporter = void 0;
+const core_1 = __nccwpck_require__(24637);
+const AggregationSelector_1 = __nccwpck_require__(67392);
+/**
+ * This is an implementation of {@link PushMetricExporter} that prints metrics to the
+ * console. This class can be used for diagnostic purposes.
+ *
+ * NOTE: This {@link PushMetricExporter} is intended for diagnostics use only, output rendered to the console may change at any time.
+ */
+/* eslint-disable no-console */
+class ConsoleMetricExporter {
+    _shutdown = false;
+    _temporalitySelector;
+    constructor(options) {
+        this._temporalitySelector =
+            options?.temporalitySelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+    }
+    export(metrics, resultCallback) {
+        if (this._shutdown) {
+            // If the exporter is shutting down, by spec, we need to return FAILED as export result
+            resultCallback({ code: core_1.ExportResultCode.FAILED });
+            return;
+        }
+        return ConsoleMetricExporter._sendMetrics(metrics, resultCallback);
+    }
+    forceFlush() {
+        return Promise.resolve();
+    }
+    selectAggregationTemporality(_instrumentType) {
+        return this._temporalitySelector(_instrumentType);
+    }
+    shutdown() {
+        this._shutdown = true;
+        return Promise.resolve();
+    }
+    static _sendMetrics(metrics, done) {
+        for (const scopeMetrics of metrics.scopeMetrics) {
+            for (const metric of scopeMetrics.metrics) {
+                console.dir({
+                    descriptor: metric.descriptor,
+                    dataPointType: metric.dataPointType,
+                    dataPoints: metric.dataPoints,
+                }, { depth: null });
+            }
+        }
+        done({ code: core_1.ExportResultCode.SUCCESS });
+    }
+}
+exports.ConsoleMetricExporter = ConsoleMetricExporter;
+//# sourceMappingURL=ConsoleMetricExporter.js.map
+
+/***/ }),
+
+/***/ 68218:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.InMemoryMetricExporter = void 0;
+const core_1 = __nccwpck_require__(24637);
+/**
+ * In-memory Metrics Exporter is a Push Metric Exporter
+ * which accumulates metrics data in the local memory and
+ * allows to inspect it (useful for e.g. unit tests).
+ */
+class InMemoryMetricExporter {
+    _shutdown = false;
+    _aggregationTemporality;
+    _metrics = [];
+    constructor(aggregationTemporality) {
+        this._aggregationTemporality = aggregationTemporality;
+    }
+    /**
+     * @inheritedDoc
+     */
+    export(metrics, resultCallback) {
+        // Avoid storing metrics when exporter is shutdown
+        if (this._shutdown) {
+            setTimeout(() => resultCallback({ code: core_1.ExportResultCode.FAILED }), 0);
+            return;
+        }
+        this._metrics.push(metrics);
+        setTimeout(() => resultCallback({ code: core_1.ExportResultCode.SUCCESS }), 0);
+    }
+    /**
+     * Returns all the collected resource metrics
+     * @returns ResourceMetrics[]
+     */
+    getMetrics() {
+        return this._metrics;
+    }
+    forceFlush() {
+        return Promise.resolve();
+    }
+    reset() {
+        this._metrics = [];
+    }
+    selectAggregationTemporality(_instrumentType) {
+        return this._aggregationTemporality;
+    }
+    shutdown() {
+        this._shutdown = true;
+        return Promise.resolve();
+    }
+}
+exports.InMemoryMetricExporter = InMemoryMetricExporter;
+//# sourceMappingURL=InMemoryMetricExporter.js.map
+
+/***/ }),
+
+/***/ 74575:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DataPointType = exports.InstrumentType = void 0;
+/**
+ * Supported types of metric instruments.
+ */
+var InstrumentType;
+(function (InstrumentType) {
+    InstrumentType["COUNTER"] = "COUNTER";
+    InstrumentType["GAUGE"] = "GAUGE";
+    InstrumentType["HISTOGRAM"] = "HISTOGRAM";
+    InstrumentType["UP_DOWN_COUNTER"] = "UP_DOWN_COUNTER";
+    InstrumentType["OBSERVABLE_COUNTER"] = "OBSERVABLE_COUNTER";
+    InstrumentType["OBSERVABLE_GAUGE"] = "OBSERVABLE_GAUGE";
+    InstrumentType["OBSERVABLE_UP_DOWN_COUNTER"] = "OBSERVABLE_UP_DOWN_COUNTER";
+})(InstrumentType || (exports.InstrumentType = InstrumentType = {}));
+/**
+ * The aggregated point data type.
+ */
+var DataPointType;
+(function (DataPointType) {
+    /**
+     * A histogram data point contains a histogram statistics of collected
+     * values with a list of explicit bucket boundaries and statistics such
+     * as min, max, count, and sum of all collected values.
+     */
+    DataPointType[DataPointType["HISTOGRAM"] = 0] = "HISTOGRAM";
+    /**
+     * An exponential histogram data point contains a histogram statistics of
+     * collected values where bucket boundaries are automatically calculated
+     * using an exponential function, and statistics such as min, max, count,
+     * and sum of all collected values.
+     */
+    DataPointType[DataPointType["EXPONENTIAL_HISTOGRAM"] = 1] = "EXPONENTIAL_HISTOGRAM";
+    /**
+     * A gauge metric data point has only a single numeric value.
+     */
+    DataPointType[DataPointType["GAUGE"] = 2] = "GAUGE";
+    /**
+     * A sum metric data point has a single numeric value and a
+     * monotonicity-indicator.
+     */
+    DataPointType[DataPointType["SUM"] = 3] = "SUM";
+})(DataPointType || (exports.DataPointType = DataPointType = {}));
+//# sourceMappingURL=MetricData.js.map
+
+/***/ }),
+
+/***/ 48688:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.splitMetricData = void 0;
+/**
+ * Splits a ResourceMetrics object into smaller ResourceMetrics objects
+ * such that no batch exceeds maxExportBatchSize data points.
+ * @param resourceMetrics The metrics to split.
+ * @param maxExportBatchSize The maximum number of data points per batch.
+ * @internal
+ */
+function splitMetricData(resourceMetrics, maxExportBatchSize) {
+    if (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0) {
+        throw new Error('maxExportBatchSize must be a positive integer');
+    }
+    const batches = [];
+    let currentBatchPoints = 0;
+    let currentScopeMetrics = [];
+    function flush() {
+        if (currentScopeMetrics.length > 0) {
+            batches.push({
+                resource: resourceMetrics.resource,
+                scopeMetrics: currentScopeMetrics,
+            });
+            currentScopeMetrics = [];
+            currentBatchPoints = 0;
+        }
+    }
+    // Iterate through all scopes in the input metrics
+    for (const scopeMetric of resourceMetrics.scopeMetrics) {
+        let scopeMetricCopy = null;
+        // Iterate through all metrics within the current scope
+        for (const metric of scopeMetric.metrics) {
+            const dataPoints = metric.dataPoints;
+            // If a metric has no data points, add it directly to the current batch
+            if (dataPoints.length === 0) {
+                if (!scopeMetricCopy) {
+                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
+                    currentScopeMetrics.push(scopeMetricCopy);
+                }
+                scopeMetricCopy.metrics.push(metric);
+                continue;
+            }
+            // Chunk the data points of the current metric across batches. We iterate
+            // with an offset instead of repeatedly slicing the remaining tail, which
+            // keeps the overall work linear in the number of data points.
+            let offset = 0;
+            while (offset < dataPoints.length) {
+                const spaceLeft = maxExportBatchSize - currentBatchPoints;
+                const take = Math.min(spaceLeft, dataPoints.length - offset);
+                // Ensure we have a ScopeMetrics object in the current batch
+                if (!scopeMetricCopy) {
+                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
+                    currentScopeMetrics.push(scopeMetricCopy);
+                }
+                // A metric receives exactly one contiguous chunk per batch (after
+                // appending, the batch is either full and flushed, or the metric is
+                // exhausted), so we can slice the data points directly rather than
+                // copying them incrementally.
+                const metricCopy = {
+                    ...metric,
+                    dataPoints: dataPoints.slice(offset, offset + take),
+                };
+                scopeMetricCopy.metrics.push(metricCopy);
+                offset += take;
+                currentBatchPoints += take;
+                // If the current batch is full, flush it and start a new one
+                if (currentBatchPoints === maxExportBatchSize) {
+                    flush();
+                    scopeMetricCopy = null; // Force recreation of scope copy in the next batch
+                }
+            }
+        }
+    }
+    flush();
+    return batches;
+}
+exports.splitMetricData = splitMetricData;
+//# sourceMappingURL=MetricDataSplitter.js.map
+
+/***/ }),
+
+/***/ 74152:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricReader = void 0;
+const api = __nccwpck_require__(63914);
+const utils_1 = __nccwpck_require__(67953);
+const AggregationSelector_1 = __nccwpck_require__(67392);
+const MetricReaderMetrics_1 = __nccwpck_require__(7691);
+const version_1 = __nccwpck_require__(10324);
+const core_1 = __nccwpck_require__(24637);
+/**
+ * A registered reader of metrics that, when linked to a {@link MetricProducer}, offers global
+ * control over metrics.
+ */
+class MetricReader {
+    // Tracks the shutdown state.
+    // TODO: use BindOncePromise here once a new version of @opentelemetry/core is available.
+    _shutdown = false;
+    // Additional MetricProducers which will be combined with the SDK's output
+    _metricProducers;
+    // MetricProducer used by this instance which produces metrics from the SDK
+    _sdkMetricProducer;
+    // Metrics about the MetricReader itself
+    _selfObsMetrics;
+    _aggregationTemporalitySelector;
+    _aggregationSelector;
+    _cardinalitySelector;
+    _otelComponentType;
+    constructor(options) {
+        this._aggregationSelector =
+            options?.aggregationSelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_SELECTOR;
+        this._aggregationTemporalitySelector =
+            options?.aggregationTemporalitySelector ??
+                AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+        this._metricProducers = options?.metricProducers ?? [];
+        this._cardinalitySelector = options?.cardinalitySelector;
+        this._otelComponentType =
+            options?.otelComponentType ?? this.constructor.name;
+        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, api.createNoopMeter());
+    }
+    setMetricProducer(metricProducer) {
+        if (this._sdkMetricProducer) {
+            // This check ensures the following requirement from the spec
+            // (https://opentelemetry.io/docs/specs/otel/metrics/sdk/#metricreader):
+            // > The SDK MUST NOT allow a `MetricReader` instance to be registered
+            // > on more than one `MeterProvider` instance.
+            //
+            // So while the argument is a `MetricProducer`, the relevant user-level
+            // error message is about the **MeterProvider**.
+            throw new Error('MetricReader can not be bound to a MeterProvider again.');
+        }
+        this._sdkMetricProducer = metricProducer;
+        this.onInitialized();
+    }
+    _setSelfObsMeterProvider(meterProvider) {
+        const meter = meterProvider.getMeter('@opentelemetry/sdk-metrics', version_1.VERSION);
+        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, meter);
+    }
+    selectAggregation(instrumentType) {
+        return this._aggregationSelector(instrumentType);
+    }
+    selectAggregationTemporality(instrumentType) {
+        return this._aggregationTemporalitySelector(instrumentType);
+    }
+    selectCardinalityLimit(instrumentType) {
+        return this._cardinalitySelector
+            ? this._cardinalitySelector(instrumentType)
+            : 2000; // default value if no selector is provided
+    }
+    /**
+     * Handle once the SDK has initialized this {@link MetricReader}
+     * Overriding this method is optional.
+     */
+    onInitialized() {
+        // Default implementation is empty.
+    }
+    async collect(options) {
+        if (this._sdkMetricProducer === undefined) {
+            throw new Error('MetricReader is not bound to a MetricProducer');
+        }
+        // Subsequent invocations to collect are not allowed. SDKs SHOULD return some failure for these calls.
+        if (this._shutdown) {
+            throw new Error('MetricReader is shutdown');
+        }
+        const startTime = (0, core_1.hrTime)();
+        const [sdkCollectionResults, ...additionalCollectionResults] = await Promise.all([
+            this._sdkMetricProducer.collect({
+                timeoutMillis: options?.timeoutMillis,
+            }),
+            ...this._metricProducers.map(producer => producer.collect({
+                timeoutMillis: options?.timeoutMillis,
+            })),
+        ]);
+        const endTime = (0, core_1.hrTime)();
+        // Merge the results, keeping the SDK's Resource
+        const errors = sdkCollectionResults.errors.concat(additionalCollectionResults.flatMap(result => result.errors));
+        const collectDuration = (0, core_1.hrTimeToSeconds)((0, core_1.hrTimeDuration)(startTime, endTime));
+        this._selfObsMetrics.recordCollection(collectDuration, errors.length > 0
+            ? (errors[0].name ?? 'collect_error')
+            : undefined);
+        const resource = sdkCollectionResults.resourceMetrics.resource;
+        const scopeMetrics = sdkCollectionResults.resourceMetrics.scopeMetrics.concat(additionalCollectionResults.flatMap(result => result.resourceMetrics.scopeMetrics));
+        return {
+            resourceMetrics: {
+                resource,
+                scopeMetrics,
+            },
+            errors,
+        };
+    }
+    async shutdown(options) {
+        // Do not call shutdown again if it has already been called.
+        if (this._shutdown) {
+            api.diag.error('Cannot call shutdown twice.');
+            return;
+        }
+        // No timeout if timeoutMillis is undefined or null.
+        if (options?.timeoutMillis == null) {
+            await this.onShutdown();
+        }
+        else {
+            await (0, utils_1.callWithTimeout)(this.onShutdown(), options.timeoutMillis);
+        }
+        this._shutdown = true;
+    }
+    async forceFlush(options) {
+        if (this._shutdown) {
+            api.diag.warn('Cannot forceFlush on already shutdown MetricReader.');
+            return;
+        }
+        // No timeout if timeoutMillis is undefined or null.
+        if (options?.timeoutMillis == null) {
+            await this.onForceFlush();
+            return;
+        }
+        await (0, utils_1.callWithTimeout)(this.onForceFlush(), options.timeoutMillis);
+    }
+}
+exports.MetricReader = MetricReader;
+//# sourceMappingURL=MetricReader.js.map
+
+/***/ }),
+
+/***/ 7691:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricReaderMetrics = void 0;
+const semconv_1 = __nccwpck_require__(44753);
+const componentCounter = new Map();
+/**
+ * Generates `otel.sdk.metric_reader.*` self-observability metrics.
+ * https://opentelemetry.io/docs/specs/semconv/otel/sdk-metrics/#metric-otelsdkmetric_readercollectionduration
+ */
+class MetricReaderMetrics {
+    collectionDuration;
+    standardAttrs;
+    constructor(componentType, meter) {
+        const counter = componentCounter.get(componentType) ?? 0;
+        componentCounter.set(componentType, counter + 1);
+        this.standardAttrs = {
+            [semconv_1.ATTR_OTEL_COMPONENT_TYPE]: componentType,
+            [semconv_1.ATTR_OTEL_COMPONENT_NAME]: `${componentType}/${counter}`,
+        };
+        this.collectionDuration = meter.createHistogram(semconv_1.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION, {
+            unit: 's',
+            description: 'The duration of the collect operation of the metric reader.',
+            advice: {
+                explicitBucketBoundaries: [],
+            },
+        });
+    }
+    recordCollection(durationSecs, error) {
+        const attrs = error
+            ? { ...this.standardAttrs, [semconv_1.ATTR_ERROR_TYPE]: error }
+            : this.standardAttrs;
+        this.collectionDuration.record(durationSecs, attrs);
+    }
+}
+exports.MetricReaderMetrics = MetricReaderMetrics;
+//# sourceMappingURL=MetricReaderMetrics.js.map
+
+/***/ }),
+
+/***/ 21133:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.PeriodicExportingMetricReader = void 0;
+const api = __nccwpck_require__(63914);
+const core_1 = __nccwpck_require__(24637);
+const MetricReader_1 = __nccwpck_require__(74152);
+const utils_1 = __nccwpck_require__(67953);
+const MetricData_1 = __nccwpck_require__(74575);
+const MetricDataSplitter_1 = __nccwpck_require__(48688);
+const semconv_1 = __nccwpck_require__(44753);
+/**
+ * {@link MetricReader} which collects metrics based on a user-configurable time interval, and passes the metrics to
+ * the configured {@link PushMetricExporter}
+ */
+class PeriodicExportingMetricReader extends MetricReader_1.MetricReader {
+    _interval;
+    _exporter;
+    _exportInterval;
+    _exportTimeout;
+    _maxExportBatchSize;
+    _ongoingExportPromise = null;
+    constructor(options) {
+        const { exporter, exportIntervalMillis = 60000, metricProducers, cardinalityLimits, maxExportBatchSize, } = options;
+        let { exportTimeoutMillis = 30000 } = options;
+        super({
+            aggregationSelector: exporter.selectAggregation?.bind(exporter),
+            aggregationTemporalitySelector: exporter.selectAggregationTemporality?.bind(exporter),
+            otelComponentType: semconv_1.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER,
+            metricProducers,
+            cardinalitySelector: (instrumentType) => {
+                const limits = {
+                    default: 2000,
+                    ...cardinalityLimits,
+                };
+                switch (instrumentType) {
+                    case MetricData_1.InstrumentType.COUNTER:
+                        return limits.counter ?? limits.default;
+                    case MetricData_1.InstrumentType.GAUGE:
+                        return limits.gauge ?? limits.default;
+                    case MetricData_1.InstrumentType.HISTOGRAM:
+                        return limits.histogram ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+                        return limits.observableCounter ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER:
+                        return limits.observableUpDownCounter ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_GAUGE:
+                        return limits.observableGauge ?? limits.default;
+                    case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
+                        return limits.upDownCounter ?? limits.default;
+                    default:
+                        return limits.default;
+                }
+            },
+        });
+        if (exportIntervalMillis <= 0) {
+            throw Error('exportIntervalMillis must be greater than 0');
+        }
+        if (exportTimeoutMillis <= 0) {
+            throw Error('exportTimeoutMillis must be greater than 0');
+        }
+        if (maxExportBatchSize !== undefined &&
+            (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0)) {
+            throw Error('maxExportBatchSize must be a positive integer');
+        }
+        if (exportIntervalMillis < exportTimeoutMillis) {
+            if ('exportIntervalMillis' in options &&
+                'exportTimeoutMillis' in options) {
+                // An invalid combination of values was explicitly provided.
+                throw Error('exportIntervalMillis must be greater than or equal to exportTimeoutMillis');
+            }
+            else {
+                // An invalid combination of value was implicitly provided.
+                api.diag.info(`Timeout of ${exportTimeoutMillis} exceeds the interval of ${exportIntervalMillis}. Clamping timeout to interval duration.`);
+                exportTimeoutMillis = exportIntervalMillis;
+            }
+        }
+        this._exportInterval = exportIntervalMillis;
+        this._exportTimeout = exportTimeoutMillis;
+        this._exporter = exporter;
+        this._maxExportBatchSize = maxExportBatchSize;
+    }
+    async _runOnce() {
+        try {
+            await this._doRun();
+        }
+        catch (err) {
+            (0, core_1.globalErrorHandler)(err);
+        }
+    }
+    async _doRun() {
+        if (this._ongoingExportPromise) {
+            api.diag.debug('PeriodicExportingMetricReader: export already in progress, skipping');
+            return;
+        }
+        const currentRun = async () => {
+            const { resourceMetrics, errors } = await this.collect({
+                timeoutMillis: this._exportTimeout,
+            });
+            if (errors.length > 0) {
+                api.diag.error('PeriodicExportingMetricReader: metrics collection errors', ...errors);
+            }
+            if (resourceMetrics.resource.asyncAttributesPending) {
+                try {
+                    await resourceMetrics.resource.waitForAsyncAttributes?.();
+                }
+                catch (e) {
+                    api.diag.debug('Error while resolving async portion of resource: ', e);
+                    (0, core_1.globalErrorHandler)(e);
+                }
+            }
+            if (resourceMetrics.scopeMetrics.length === 0) {
+                return;
+            }
+            const batches = this._maxExportBatchSize
+                ? (0, MetricDataSplitter_1.splitMetricData)(resourceMetrics, this._maxExportBatchSize)
+                : [resourceMetrics];
+            let anyErr = null;
+            for (const batch of batches) {
+                try {
+                    const result = await (0, utils_1.callWithTimeout)(core_1.internal._export(this._exporter, batch), this._exportTimeout);
+                    if (result.code !== core_1.ExportResultCode.SUCCESS) {
+                        const err = new Error(`PeriodicExportingMetricReader: metrics export failed (error ${result.error})`);
+                        anyErr = err;
+                    }
+                }
+                catch (e) {
+                    if (e instanceof utils_1.TimeoutError) {
+                        api.diag.error(`PeriodicExportingMetricReader: metrics export timed out after ${this._exportTimeout}ms`);
+                        break;
+                    }
+                    else {
+                        api.diag.error('PeriodicExportingMetricReader: metrics export threw error', e);
+                        anyErr = e instanceof Error ? e : new Error(String(e));
+                    }
+                }
+            }
+            if (anyErr) {
+                throw anyErr;
+            }
+        };
+        this._ongoingExportPromise = currentRun();
+        try {
+            await this._ongoingExportPromise;
+        }
+        finally {
+            this._ongoingExportPromise = null;
+        }
+    }
+    onInitialized() {
+        // start running the interval as soon as this reader is initialized and keep handle for shutdown.
+        this._interval = setInterval(() => {
+            // this._runOnce never rejects. Using void operator to suppress @typescript-eslint/no-floating-promises.
+            void this._runOnce();
+        }, this._exportInterval);
+        // depending on runtime, this may be a 'number' or NodeJS.Timeout
+        if (typeof this._interval !== 'number') {
+            this._interval.unref();
+        }
+    }
+    async onForceFlush() {
+        // Wait for any in-progress export to finish first so that we never run
+        // collect + export concurrently with it.
+        await this._awaitOngoingExport();
+        // forceFlush SHOULD collect and export the latest metrics. If a concurrent
+        // caller already started a fresh export while we were waiting above, await
+        // that one instead of starting yet another collect + export cycle;
+        // otherwise run our own.
+        if (this._ongoingExportPromise) {
+            await this._awaitOngoingExport();
+        }
+        else {
+            await this._runOnce();
+        }
+        await this._exporter.forceFlush();
+    }
+    /**
+     * Helper function to wait for an ongoing export to complete.
+     * Errors are swallowed and handled by the original _runOnce().
+     */
+    async _awaitOngoingExport() {
+        if (this._ongoingExportPromise) {
+            api.diag.debug('PeriodicExportingMetricReader: export already in progress, awaiting ongoing export');
+            try {
+                await this._ongoingExportPromise;
+            }
+            catch {
+                // Error is handled by the _runOnce() that initiated the export.
+            }
+        }
+    }
+    async onShutdown() {
+        if (this._interval) {
+            clearInterval(this._interval);
+        }
+        await this.onForceFlush();
+        await this._exporter.shutdown();
+    }
+}
+exports.PeriodicExportingMetricReader = PeriodicExportingMetricReader;
+//# sourceMappingURL=PeriodicExportingMetricReader.js.map
+
+/***/ }),
+
+/***/ 69672:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.TimeoutError = exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.AggregationType = exports.MeterProvider = exports.ConsoleMetricExporter = exports.InMemoryMetricExporter = exports.PeriodicExportingMetricReader = exports.MetricReader = exports.InstrumentType = exports.DataPointType = exports.AggregationTemporality = void 0;
+var AggregationTemporality_1 = __nccwpck_require__(88831);
+Object.defineProperty(exports, "AggregationTemporality", ({ enumerable: true, get: function () { return AggregationTemporality_1.AggregationTemporality; } }));
+var MetricData_1 = __nccwpck_require__(74575);
+Object.defineProperty(exports, "DataPointType", ({ enumerable: true, get: function () { return MetricData_1.DataPointType; } }));
+Object.defineProperty(exports, "InstrumentType", ({ enumerable: true, get: function () { return MetricData_1.InstrumentType; } }));
+var MetricReader_1 = __nccwpck_require__(74152);
+Object.defineProperty(exports, "MetricReader", ({ enumerable: true, get: function () { return MetricReader_1.MetricReader; } }));
+var PeriodicExportingMetricReader_1 = __nccwpck_require__(21133);
+Object.defineProperty(exports, "PeriodicExportingMetricReader", ({ enumerable: true, get: function () { return PeriodicExportingMetricReader_1.PeriodicExportingMetricReader; } }));
+var InMemoryMetricExporter_1 = __nccwpck_require__(68218);
+Object.defineProperty(exports, "InMemoryMetricExporter", ({ enumerable: true, get: function () { return InMemoryMetricExporter_1.InMemoryMetricExporter; } }));
+var ConsoleMetricExporter_1 = __nccwpck_require__(10179);
+Object.defineProperty(exports, "ConsoleMetricExporter", ({ enumerable: true, get: function () { return ConsoleMetricExporter_1.ConsoleMetricExporter; } }));
+var MeterProvider_1 = __nccwpck_require__(4636);
+Object.defineProperty(exports, "MeterProvider", ({ enumerable: true, get: function () { return MeterProvider_1.MeterProvider; } }));
+var AggregationOption_1 = __nccwpck_require__(54123);
+Object.defineProperty(exports, "AggregationType", ({ enumerable: true, get: function () { return AggregationOption_1.AggregationType; } }));
+var AttributesProcessor_1 = __nccwpck_require__(14855);
+Object.defineProperty(exports, "createAllowListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createAllowListAttributesProcessor; } }));
+Object.defineProperty(exports, "createDenyListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createDenyListAttributesProcessor; } }));
+var utils_1 = __nccwpck_require__(67953);
+Object.defineProperty(exports, "TimeoutError", ({ enumerable: true, get: function () { return utils_1.TimeoutError; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 44753:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ATTR_ERROR_TYPE = exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = exports.ATTR_OTEL_COMPONENT_TYPE = exports.ATTR_OTEL_COMPONENT_NAME = void 0;
+/*
+ * This file contains a copy of unstable semantic convention definitions
+ * used by this package.
+ * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
+ */
+/**
+ * A name uniquely identifying the instance of the OpenTelemetry component within its containing SDK instance.
+ *
+ * @example otlp_grpc_span_exporter/0
+ * @example custom-name
+ *
+ * @note Implementations **SHOULD** ensure a low cardinality for this attribute, even across application or SDK restarts.
+ * E.g. implementations **MUST NOT** use UUIDs as values for this attribute.
+ *
+ * Implementations **MAY** achieve these goals by following a `<otel.component.type>/<instance-counter>` pattern, e.g. `batching_span_processor/0`.
+ * Hereby `otel.component.type` refers to the corresponding attribute value of the component.
+ *
+ * The value of `instance-counter` **MAY** be automatically assigned by the component and uniqueness within the enclosing SDK instance **MUST** be guaranteed.
+ * For example, `<instance-counter>` **MAY** be implemented by using a monotonically increasing counter (starting with `0`), which is incremented every time an
+ * instance of the given component type is started.
+ *
+ * With this implementation, for example the first Batching Span Processor would have `batching_span_processor/0`
+ * as `otel.component.name`, the second one `batching_span_processor/1` and so on.
+ * These values will therefore be reused in the case of an application restart.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OTEL_COMPONENT_NAME = 'otel.component.name';
+/**
+ * A name identifying the type of the OpenTelemetry component.
+ *
+ * @example batching_span_processor
+ * @example com.example.MySpanExporter
+ *
+ * @note If none of the standardized values apply, implementations **SHOULD** use the language-defined name of the type.
+ * E.g. for Java the fully qualified classname **SHOULD** be used in this case.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OTEL_COMPONENT_TYPE = 'otel.component.type';
+/**
+ * Enum value "periodic_metric_reader" for attribute {@link ATTR_OTEL_COMPONENT_TYPE}.
+ *
+ * The builtin SDK periodically exporting metric reader
+ *
+ * @experimental This enum value is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = 'periodic_metric_reader';
+/**
+ * The duration of the collect operation of the metric reader.
+ *
+ * @note For successful collections, `error.type` **MUST NOT** be set. For failed collections, `error.type` **SHOULD** contain the failure cause.
+ * It can happen that metrics collection is successful for some MetricProducers, while others fail. In that case `error.type` **SHOULD** be set to any of the failure causes.
+ *
+ * @experimental This metric is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = 'otel.sdk.metric_reader.collection.duration';
+/**
+ * Describes a class of error the operation ended with.
+ *
+ * @example timeout
+ * @example java.net.UnknownHostException
+ * @example server_certificate_invalid
+ * @example 500
+ *
+ * @note The `error.type` **SHOULD** be predictable, and **SHOULD** have low cardinality.
+ *
+ * When `error.type` is set to a type (e.g., an exception type), its
+ * canonical class name identifying the type within the artifact **SHOULD** be used.
+ *
+ * Instrumentations **SHOULD** document the list of errors they report.
+ *
+ * The cardinality of `error.type` within one instrumentation library **SHOULD** be low.
+ * Telemetry consumers that aggregate data from multiple instrumentation libraries and applications
+ * should be prepared for `error.type` to have high cardinality at query time when no
+ * additional filters are applied.
+ *
+ * If the operation has completed successfully, instrumentations **SHOULD NOT** set `error.type`.
+ *
+ * If a specific domain defines its own set of error identifiers (such as HTTP or RPC status codes),
+ * it's **RECOMMENDED** to:
+ *
+ *   - Use a domain-specific attribute
+ *   - Set `error.type` to capture all errors, regardless of whether they are defined within the domain-specific set or not.
+ */
+exports.ATTR_ERROR_TYPE = 'error.type';
+//# sourceMappingURL=semconv.js.map
+
+/***/ }),
+
+/***/ 61597:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AsyncMetricStorage = void 0;
+const MetricStorage_1 = __nccwpck_require__(8715);
+const DeltaMetricProcessor_1 = __nccwpck_require__(43818);
+const TemporalMetricProcessor_1 = __nccwpck_require__(15436);
+const HashMap_1 = __nccwpck_require__(32600);
+/**
+ * Internal interface.
+ *
+ * Stores and aggregates {@link MetricData} for asynchronous instruments.
+ */
+class AsyncMetricStorage extends MetricStorage_1.MetricStorage {
+    _aggregationCardinalityLimit;
+    _deltaMetricStorage;
+    _temporalMetricStorage;
+    _attributesProcessor;
+    constructor(_instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+        super(_instrumentDescriptor);
+        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
+        this._attributesProcessor = attributesProcessor;
+    }
+    record(measurements, observationTime) {
+        if (this._attributesProcessor === undefined) {
+            this._deltaMetricStorage.batchCumulate(measurements, observationTime);
+            return;
+        }
+        const processed = new HashMap_1.AttributeHashMap();
+        for (const [attributes, value] of measurements.entries()) {
+            processed.set(this._attributesProcessor.process(attributes), value);
+        }
+        this._deltaMetricStorage.batchCumulate(processed, observationTime);
+    }
+    /**
+     * Collects the metrics from this storage. The ObservableCallback is invoked
+     * during the collection.
+     *
+     * Note: This is a stateful operation and may reset any interval-related
+     * state for the MetricCollector.
+     */
+    collect(collector, collectionTime) {
+        const accumulations = this._deltaMetricStorage.collect();
+        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+    }
+}
+exports.AsyncMetricStorage = AsyncMetricStorage;
+//# sourceMappingURL=AsyncMetricStorage.js.map
+
+/***/ }),
+
+/***/ 43818:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DeltaMetricProcessor = void 0;
+const core_1 = __nccwpck_require__(24637);
+const utils_1 = __nccwpck_require__(67953);
+const HashMap_1 = __nccwpck_require__(32600);
+/**
+ * Internal interface.
+ *
+ * Allows synchronous collection of metrics. This processor should allow
+ * allocation of new aggregation cells for metrics and convert cumulative
+ * recording to delta data points.
+ */
+class DeltaMetricProcessor {
+    _activeCollectionStorage = new HashMap_1.AttributeHashMap();
+    // TODO: find a reasonable mean to clean the memo;
+    // https://github.com/open-telemetry/opentelemetry-specification/pull/2208
+    _cumulativeMemoStorage = new HashMap_1.AttributeHashMap();
+    _cardinalityLimit;
+    _overflowAttributes = { 'otel.metric.overflow': true };
+    _overflowHashCode;
+    _aggregator;
+    constructor(aggregator, aggregationCardinalityLimit) {
+        this._aggregator = aggregator;
+        this._cardinalityLimit = (aggregationCardinalityLimit ?? 2000) - 1;
+        this._overflowHashCode = (0, utils_1.hashAttributes)(this._overflowAttributes);
+    }
+    record(value, attributes, collectionTime) {
+        let accumulation = this._activeCollectionStorage.get(attributes);
+        if (!accumulation) {
+            const hrTime = (0, core_1.millisToHrTime)(collectionTime);
+            if (this._activeCollectionStorage.size >= this._cardinalityLimit) {
+                const overflowAccumulation = this._activeCollectionStorage.getOrDefault(this._overflowAttributes, () => this._aggregator.createAccumulation(hrTime));
+                overflowAccumulation?.record(value);
+                return;
+            }
+            accumulation = this._aggregator.createAccumulation(hrTime);
+            this._activeCollectionStorage.set(attributes, accumulation);
+        }
+        accumulation?.record(value);
+    }
+    batchCumulate(measurements, collectionTime) {
+        for (const [originalAttributes, value, originalHashCode,] of measurements.entries()) {
+            let attributes = originalAttributes;
+            let hashCode = originalHashCode;
+            const accumulation = this._aggregator.createAccumulation(collectionTime);
+            accumulation?.record(value);
+            let delta = accumulation;
+            // Diff with recorded cumulative memo.
+            if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+                // has() returned true, previous is present.
+                const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+                delta = this._aggregator.diff(previous, accumulation);
+            }
+            else {
+                // If the cardinality limit is reached, we need to change the attributes
+                if (this._cumulativeMemoStorage.size >= this._cardinalityLimit) {
+                    attributes = this._overflowAttributes;
+                    hashCode = this._overflowHashCode;
+                    if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+                        // has() returned true, previous is present.
+                        const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+                        delta = this._aggregator.diff(previous, accumulation);
+                    }
+                }
+            }
+            // Merge with uncollected active delta.
+            if (this._activeCollectionStorage.has(attributes, hashCode)) {
+                // has() returned true, active is present.
+                const active = this._activeCollectionStorage.get(attributes, hashCode);
+                delta = this._aggregator.merge(active, delta);
+            }
+            // Save the current record and the delta record.
+            this._cumulativeMemoStorage.set(attributes, accumulation, hashCode);
+            this._activeCollectionStorage.set(attributes, delta, hashCode);
+        }
+    }
+    /**
+     * Returns a collection of delta metrics. Start time is the when first
+     * time event collected.
+     */
+    collect() {
+        const unreportedDelta = this._activeCollectionStorage;
+        this._activeCollectionStorage = new HashMap_1.AttributeHashMap();
+        return unreportedDelta;
+    }
+}
+exports.DeltaMetricProcessor = DeltaMetricProcessor;
+//# sourceMappingURL=DeltaMetricProcessor.js.map
+
+/***/ }),
+
+/***/ 32600:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AttributeHashMap = exports.HashMap = void 0;
+const utils_1 = __nccwpck_require__(67953);
+class HashMap {
+    _valueMap = new Map();
+    _keyMap = new Map();
+    _hash;
+    constructor(hash) {
+        this._hash = hash;
+    }
+    get(key, hashCode) {
+        hashCode ??= this._hash(key);
+        return this._valueMap.get(hashCode);
+    }
+    getOrDefault(key, defaultFactory) {
+        const hash = this._hash(key);
+        if (this._valueMap.has(hash)) {
+            return this._valueMap.get(hash);
+        }
+        const val = defaultFactory();
+        if (!this._keyMap.has(hash)) {
+            this._keyMap.set(hash, key);
+        }
+        this._valueMap.set(hash, val);
+        return val;
+    }
+    set(key, value, hashCode) {
+        hashCode ??= this._hash(key);
+        if (!this._keyMap.has(hashCode)) {
+            this._keyMap.set(hashCode, key);
+        }
+        this._valueMap.set(hashCode, value);
+    }
+    has(key, hashCode) {
+        hashCode ??= this._hash(key);
+        return this._valueMap.has(hashCode);
+    }
+    *keys() {
+        const keyIterator = this._keyMap.entries();
+        let next = keyIterator.next();
+        while (next.done !== true) {
+            yield [next.value[1], next.value[0]];
+            next = keyIterator.next();
+        }
+    }
+    *entries() {
+        const valueIterator = this._valueMap.entries();
+        let next = valueIterator.next();
+        while (next.done !== true) {
+            // next.value[0] here can not be undefined
+            yield [this._keyMap.get(next.value[0]), next.value[1], next.value[0]];
+            next = valueIterator.next();
+        }
+    }
+    get size() {
+        return this._valueMap.size;
+    }
+}
+exports.HashMap = HashMap;
+class AttributeHashMap extends HashMap {
+    constructor() {
+        super(utils_1.hashAttributes);
+    }
+}
+exports.AttributeHashMap = AttributeHashMap;
+//# sourceMappingURL=HashMap.js.map
+
+/***/ }),
+
+/***/ 48906:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterProviderSharedState = void 0;
+const utils_1 = __nccwpck_require__(67953);
+const ViewRegistry_1 = __nccwpck_require__(37164);
+const MeterSharedState_1 = __nccwpck_require__(2841);
+const AggregationOption_1 = __nccwpck_require__(54123);
+/**
+ * An internal record for shared meter provider states.
+ */
+class MeterProviderSharedState {
+    viewRegistry = new ViewRegistry_1.ViewRegistry();
+    metricCollectors = [];
+    meterSharedStates = new Map();
+    resource;
+    constructor(resource) {
+        this.resource = resource;
+    }
+    getMeterSharedState(instrumentationScope) {
+        const id = (0, utils_1.instrumentationScopeId)(instrumentationScope);
+        let meterSharedState = this.meterSharedStates.get(id);
+        if (meterSharedState == null) {
+            meterSharedState = new MeterSharedState_1.MeterSharedState(this, instrumentationScope);
+            this.meterSharedStates.set(id, meterSharedState);
+        }
+        return meterSharedState;
+    }
+    selectAggregations(instrumentType) {
+        const result = [];
+        for (const collector of this.metricCollectors) {
+            result.push([
+                collector,
+                (0, AggregationOption_1.toAggregation)(collector.selectAggregation(instrumentType)),
+            ]);
+        }
+        return result;
+    }
+}
+exports.MeterProviderSharedState = MeterProviderSharedState;
+//# sourceMappingURL=MeterProviderSharedState.js.map
+
+/***/ }),
+
+/***/ 2841:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterSharedState = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(12458);
+const Meter_1 = __nccwpck_require__(87733);
+const AsyncMetricStorage_1 = __nccwpck_require__(61597);
+const MetricStorageRegistry_1 = __nccwpck_require__(1152);
+const MultiWritableMetricStorage_1 = __nccwpck_require__(42298);
+const ObservableRegistry_1 = __nccwpck_require__(88358);
+const SyncMetricStorage_1 = __nccwpck_require__(43266);
+/**
+ * An internal record for shared meter provider states.
+ */
+class MeterSharedState {
+    metricStorageRegistry = new MetricStorageRegistry_1.MetricStorageRegistry();
+    observableRegistry = new ObservableRegistry_1.ObservableRegistry();
+    meter;
+    _meterProviderSharedState;
+    _instrumentationScope;
+    constructor(meterProviderSharedState, instrumentationScope) {
+        this.meter = new Meter_1.Meter(this);
+        this._meterProviderSharedState = meterProviderSharedState;
+        this._instrumentationScope = instrumentationScope;
+    }
+    registerMetricStorage(descriptor) {
+        const storages = this._registerMetricStorage(descriptor, SyncMetricStorage_1.SyncMetricStorage);
+        if (storages.length === 1) {
+            return storages[0];
+        }
+        return new MultiWritableMetricStorage_1.MultiMetricStorage(storages);
+    }
+    registerAsyncMetricStorage(descriptor) {
+        const storages = this._registerMetricStorage(descriptor, AsyncMetricStorage_1.AsyncMetricStorage);
+        return storages;
+    }
+    /**
+     * @param collector opaque handle of {@link MetricCollector} which initiated the collection.
+     * @param collectionTime the HrTime at which the collection was initiated.
+     * @param options options for collection.
+     * @returns the list of metric data collected.
+     */
+    async collect(collector, collectionTime, options) {
+        /**
+         * 1. Call all observable callbacks first.
+         * 2. Collect metric result for the collector.
+         */
+        const errors = await this.observableRegistry.observe(collectionTime, options?.timeoutMillis);
+        const storages = this.metricStorageRegistry.getStorages(collector);
+        // prevent more allocations if there are no storages.
+        if (storages.length === 0) {
+            return null;
+        }
+        const metricDataList = [];
+        storages.forEach(metricStorage => {
+            const metricData = metricStorage.collect(collector, collectionTime);
+            if (metricData != null) {
+                metricDataList.push(metricData);
+            }
+        });
+        // skip this scope if no data was collected (storage created, but no data observed)
+        if (metricDataList.length === 0) {
+            return { errors };
+        }
+        return {
+            scopeMetrics: {
+                scope: this._instrumentationScope,
+                metrics: metricDataList,
+            },
+            errors,
+        };
+    }
+    _registerMetricStorage(descriptor, MetricStorageType) {
+        const views = this._meterProviderSharedState.viewRegistry.findViews(descriptor, this._instrumentationScope);
+        let storages = views.map(view => {
+            const viewDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptorWithView)(view, descriptor);
+            const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleStorage(viewDescriptor);
+            if (compatibleStorage != null) {
+                return compatibleStorage;
+            }
+            const aggregator = view.aggregation.createAggregator(viewDescriptor);
+            const viewStorage = new MetricStorageType(viewDescriptor, aggregator, view.attributesProcessor, this._meterProviderSharedState.metricCollectors, view.aggregationCardinalityLimit);
+            this.metricStorageRegistry.register(viewStorage);
+            return viewStorage;
+        });
+        // Fallback to the per-collector aggregations if no view is configured for the instrument.
+        if (storages.length === 0) {
+            const perCollectorAggregations = this._meterProviderSharedState.selectAggregations(descriptor.type);
+            const collectorStorages = perCollectorAggregations.map(([collector, aggregation]) => {
+                const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleCollectorStorage(collector, descriptor);
+                if (compatibleStorage != null) {
+                    return compatibleStorage;
+                }
+                const aggregator = aggregation.createAggregator(descriptor);
+                const cardinalityLimit = collector.selectCardinalityLimit(descriptor.type);
+                const storage = new MetricStorageType(descriptor, aggregator, undefined, [collector], cardinalityLimit);
+                this.metricStorageRegistry.registerForCollector(collector, storage);
+                return storage;
+            });
+            storages = storages.concat(collectorStorages);
+        }
+        return storages;
+    }
+}
+exports.MeterSharedState = MeterSharedState;
+//# sourceMappingURL=MeterSharedState.js.map
+
+/***/ }),
+
+/***/ 73885:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricCollector = void 0;
+const core_1 = __nccwpck_require__(24637);
+/**
+ * An internal opaque interface that the MetricReader receives as
+ * MetricProducer. It acts as the storage key to the internal metric stream
+ * state for each MetricReader.
+ */
+class MetricCollector {
+    _sharedState;
+    _metricReader;
+    constructor(sharedState, metricReader) {
+        this._sharedState = sharedState;
+        this._metricReader = metricReader;
+    }
+    async collect(options) {
+        const collectionTime = (0, core_1.millisToHrTime)(Date.now());
+        const scopeMetrics = [];
+        const errors = [];
+        const meterCollectionPromises = Array.from(this._sharedState.meterSharedStates.values()).map(async (meterSharedState) => {
+            const current = await meterSharedState.collect(this, collectionTime, options);
+            // only add scope metrics if available
+            if (current?.scopeMetrics != null) {
+                scopeMetrics.push(current.scopeMetrics);
+            }
+            // only add errors if available
+            if (current?.errors != null) {
+                errors.push(...current.errors);
+            }
+        });
+        await Promise.all(meterCollectionPromises);
+        return {
+            resourceMetrics: {
+                resource: this._sharedState.resource,
+                scopeMetrics: scopeMetrics,
+            },
+            errors: errors,
+        };
+    }
+    /**
+     * Delegates for MetricReader.forceFlush.
+     */
+    async forceFlush(options) {
+        await this._metricReader.forceFlush(options);
+    }
+    /**
+     * Delegates for MetricReader.shutdown.
+     */
+    async shutdown(options) {
+        await this._metricReader.shutdown(options);
+    }
+    selectAggregationTemporality(instrumentType) {
+        return this._metricReader.selectAggregationTemporality(instrumentType);
+    }
+    selectAggregation(instrumentType) {
+        return this._metricReader.selectAggregation(instrumentType);
+    }
+    /**
+     * Select the cardinality limit for the given {@link InstrumentType} for this
+     * collector.
+     */
+    selectCardinalityLimit(instrumentType) {
+        return this._metricReader.selectCardinalityLimit?.(instrumentType) ?? 2000;
+    }
+}
+exports.MetricCollector = MetricCollector;
+//# sourceMappingURL=MetricCollector.js.map
+
+/***/ }),
+
+/***/ 8715:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricStorage = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(12458);
+/**
+ * Internal interface.
+ *
+ * Represents a storage from which we can collect metrics.
+ */
+class MetricStorage {
+    _instrumentDescriptor;
+    constructor(instrumentDescriptor) {
+        this._instrumentDescriptor = instrumentDescriptor;
+    }
+    getInstrumentDescriptor() {
+        return this._instrumentDescriptor;
+    }
+    updateDescription(description) {
+        this._instrumentDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(this._instrumentDescriptor.name, this._instrumentDescriptor.type, {
+            description: description,
+            valueType: this._instrumentDescriptor.valueType,
+            unit: this._instrumentDescriptor.unit,
+            advice: this._instrumentDescriptor.advice,
+        });
+    }
+}
+exports.MetricStorage = MetricStorage;
+//# sourceMappingURL=MetricStorage.js.map
+
+/***/ }),
+
+/***/ 1152:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricStorageRegistry = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(12458);
+const api = __nccwpck_require__(63914);
+const RegistrationConflicts_1 = __nccwpck_require__(6672);
+/**
+ * Internal class for storing {@link MetricStorage}
+ */
+class MetricStorageRegistry {
+    _sharedRegistry = new Map();
+    _perCollectorRegistry = new Map();
+    static create() {
+        return new MetricStorageRegistry();
+    }
+    getStorages(collector) {
+        let storages = [];
+        for (const metricStorages of this._sharedRegistry.values()) {
+            storages = storages.concat(metricStorages);
+        }
+        const perCollectorStorages = this._perCollectorRegistry.get(collector);
+        if (perCollectorStorages != null) {
+            for (const metricStorages of perCollectorStorages.values()) {
+                storages = storages.concat(metricStorages);
+            }
+        }
+        return storages;
+    }
+    register(storage) {
+        this._registerStorage(storage, this._sharedRegistry);
+    }
+    registerForCollector(collector, storage) {
+        let storageMap = this._perCollectorRegistry.get(collector);
+        if (storageMap == null) {
+            storageMap = new Map();
+            this._perCollectorRegistry.set(collector, storageMap);
+        }
+        this._registerStorage(storage, storageMap);
+    }
+    findOrUpdateCompatibleStorage(expectedDescriptor) {
+        const storages = this._sharedRegistry.get(expectedDescriptor.name);
+        if (storages === undefined) {
+            return null;
+        }
+        // If the descriptor is compatible, the type of their metric storage
+        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
+        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+    }
+    findOrUpdateCompatibleCollectorStorage(collector, expectedDescriptor) {
+        const storageMap = this._perCollectorRegistry.get(collector);
+        if (storageMap === undefined) {
+            return null;
+        }
+        const storages = storageMap.get(expectedDescriptor.name);
+        if (storages === undefined) {
+            return null;
+        }
+        // If the descriptor is compatible, the type of their metric storage
+        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
+        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+    }
+    _registerStorage(storage, storageMap) {
+        const descriptor = storage.getInstrumentDescriptor();
+        const storages = storageMap.get(descriptor.name);
+        if (storages === undefined) {
+            storageMap.set(descriptor.name, [storage]);
+            return;
+        }
+        storages.push(storage);
+    }
+    _findOrUpdateCompatibleStorage(expectedDescriptor, existingStorages) {
+        let compatibleStorage = null;
+        for (const existingStorage of existingStorages) {
+            const existingDescriptor = existingStorage.getInstrumentDescriptor();
+            if ((0, InstrumentDescriptor_1.isDescriptorCompatibleWith)(existingDescriptor, expectedDescriptor)) {
+                // Use the longer description if it does not match.
+                if (existingDescriptor.description !== expectedDescriptor.description) {
+                    if (expectedDescriptor.description.length >
+                        existingDescriptor.description.length) {
+                        existingStorage.updateDescription(expectedDescriptor.description);
+                    }
+                    api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered, but has a different description and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'The longer description will be used.\nTo resolve the conflict:', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
+                }
+                // Storage is fully compatible. There will never be more than one pre-existing fully compatible storage.
+                compatibleStorage = existingStorage;
+            }
+            else {
+                // The implementation SHOULD warn about duplicate instrument registration
+                // conflicts after applying View configuration.
+                api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'To resolve the conflict:\n', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
+            }
+        }
+        return compatibleStorage;
+    }
+}
+exports.MetricStorageRegistry = MetricStorageRegistry;
+//# sourceMappingURL=MetricStorageRegistry.js.map
+
+/***/ }),
+
+/***/ 42298:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MultiMetricStorage = void 0;
+const api_1 = __nccwpck_require__(63914);
+/**
+ * Internal interface.
+ */
+class MultiMetricStorage {
+    _backingStorages;
+    hasAttributeProcessor;
+    constructor(backingStorages) {
+        this._backingStorages = backingStorages;
+        this.hasAttributeProcessor = backingStorages.some(s => s.hasAttributeProcessor);
+    }
+    record(value, attributes, context, recordTime) {
+        if (this.hasAttributeProcessor && context === undefined) {
+            context = api_1.context.active();
+        }
+        const storages = this._backingStorages;
+        for (let i = 0; i < storages.length; i++) {
+            storages[i].record(value, attributes, context, recordTime);
+        }
+    }
+}
+exports.MultiMetricStorage = MultiMetricStorage;
+//# sourceMappingURL=MultiWritableMetricStorage.js.map
+
+/***/ }),
+
+/***/ 88358:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ObservableRegistry = void 0;
+const api_1 = __nccwpck_require__(63914);
+const Instruments_1 = __nccwpck_require__(83098);
+const ObservableResult_1 = __nccwpck_require__(63290);
+const utils_1 = __nccwpck_require__(67953);
+/**
+ * An internal interface for managing ObservableCallbacks.
+ *
+ * Every registered callback associated with a set of instruments are be evaluated
+ * exactly once during collection prior to reading data for that instrument.
+ */
+class ObservableRegistry {
+    _callbacks = [];
+    _batchCallbacks = [];
+    addCallback(callback, instrument) {
+        const idx = this._findCallback(callback, instrument);
+        if (idx >= 0) {
+            return;
+        }
+        this._callbacks.push({ callback, instrument });
+    }
+    removeCallback(callback, instrument) {
+        const idx = this._findCallback(callback, instrument);
+        if (idx < 0) {
+            return;
+        }
+        this._callbacks.splice(idx, 1);
+    }
+    addBatchCallback(callback, instruments) {
+        // Create a set of unique instruments.
+        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
+        if (observableInstruments.size === 0) {
+            api_1.diag.error('BatchObservableCallback is not associated with valid instruments', instruments);
+            return;
+        }
+        const idx = this._findBatchCallback(callback, observableInstruments);
+        if (idx >= 0) {
+            return;
+        }
+        this._batchCallbacks.push({ callback, instruments: observableInstruments });
+    }
+    removeBatchCallback(callback, instruments) {
+        // Create a set of unique instruments.
+        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
+        const idx = this._findBatchCallback(callback, observableInstruments);
+        if (idx < 0) {
+            return;
+        }
+        this._batchCallbacks.splice(idx, 1);
+    }
+    /**
+     * @returns a promise of rejected reasons for invoking callbacks.
+     */
+    async observe(collectionTime, timeoutMillis) {
+        const callbackFutures = this._observeCallbacks(collectionTime, timeoutMillis);
+        const batchCallbackFutures = this._observeBatchCallbacks(collectionTime, timeoutMillis);
+        const results = await Promise.allSettled([
+            ...callbackFutures,
+            ...batchCallbackFutures,
+        ]);
+        const rejections = results
+            .filter(result => result.status === 'rejected')
+            .map(result => result.reason);
+        return rejections;
+    }
+    _observeCallbacks(observationTime, timeoutMillis) {
+        return this._callbacks.map(async ({ callback, instrument }) => {
+            const observableResult = new ObservableResult_1.ObservableResultImpl(instrument._descriptor.name, instrument._descriptor.valueType);
+            let callPromise = Promise.resolve(callback(observableResult));
+            if (timeoutMillis != null) {
+                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
+            }
+            await callPromise;
+            instrument._metricStorages.forEach(metricStorage => {
+                metricStorage.record(observableResult._buffer, observationTime);
+            });
+        });
+    }
+    _observeBatchCallbacks(observationTime, timeoutMillis) {
+        return this._batchCallbacks.map(async ({ callback, instruments }) => {
+            const observableResult = new ObservableResult_1.BatchObservableResultImpl();
+            let callPromise = Promise.resolve(callback(observableResult));
+            if (timeoutMillis != null) {
+                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
+            }
+            await callPromise;
+            instruments.forEach(instrument => {
+                const buffer = observableResult._buffer.get(instrument);
+                if (buffer == null) {
+                    return;
+                }
+                instrument._metricStorages.forEach(metricStorage => {
+                    metricStorage.record(buffer, observationTime);
+                });
+            });
+        });
+    }
+    _findCallback(callback, instrument) {
+        return this._callbacks.findIndex(record => {
+            return record.callback === callback && record.instrument === instrument;
+        });
+    }
+    _findBatchCallback(callback, instruments) {
+        return this._batchCallbacks.findIndex(record => {
+            return (record.callback === callback &&
+                (0, utils_1.setEquals)(record.instruments, instruments));
+        });
+    }
+}
+exports.ObservableRegistry = ObservableRegistry;
+//# sourceMappingURL=ObservableRegistry.js.map
+
+/***/ }),
+
+/***/ 43266:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SyncMetricStorage = void 0;
+const api_1 = __nccwpck_require__(63914);
+const MetricStorage_1 = __nccwpck_require__(8715);
+const DeltaMetricProcessor_1 = __nccwpck_require__(43818);
+const TemporalMetricProcessor_1 = __nccwpck_require__(15436);
+/**
+ * Internal interface.
+ *
+ * Stores and aggregates {@link MetricData} for synchronous instruments.
+ */
+class SyncMetricStorage extends MetricStorage_1.MetricStorage {
+    _aggregationCardinalityLimit;
+    _deltaMetricStorage;
+    _temporalMetricStorage;
+    _attributesProcessor;
+    constructor(instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+        super(instrumentDescriptor);
+        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
+        this._attributesProcessor = attributesProcessor;
+        this.hasAttributeProcessor = attributesProcessor !== undefined;
+    }
+    hasAttributeProcessor;
+    record(value, attributes, context, recordTime) {
+        if (this._attributesProcessor !== undefined) {
+            attributes = this._attributesProcessor.process(attributes, context ?? api_1.context.active());
+        }
+        this._deltaMetricStorage.record(value, attributes, recordTime);
+    }
+    /**
+     * Collects the metrics from this storage.
+     *
+     * Note: This is a stateful operation and may reset any interval-related
+     * state for the MetricCollector.
+     */
+    collect(collector, collectionTime) {
+        const accumulations = this._deltaMetricStorage.collect();
+        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+    }
+}
+exports.SyncMetricStorage = SyncMetricStorage;
+//# sourceMappingURL=SyncMetricStorage.js.map
+
+/***/ }),
+
+/***/ 15436:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.TemporalMetricProcessor = void 0;
+const AggregationTemporality_1 = __nccwpck_require__(88831);
+const HashMap_1 = __nccwpck_require__(32600);
+/**
+ * Internal interface.
+ *
+ * Provides unique reporting for each collector. Allows synchronous collection
+ * of metrics and reports given temporality values.
+ */
+class TemporalMetricProcessor {
+    _aggregator;
+    _unreportedAccumulations = new Map();
+    _reportHistory = new Map();
+    constructor(aggregator, collectorHandles) {
+        this._aggregator = aggregator;
+        collectorHandles.forEach(handle => {
+            this._unreportedAccumulations.set(handle, []);
+        });
+    }
+    /**
+     * Builds the {@link MetricData} streams to report against a specific MetricCollector.
+     * @param collector The information of the MetricCollector.
+     * @param collectors The registered collectors.
+     * @param instrumentDescriptor The instrumentation descriptor that these metrics generated with.
+     * @param currentAccumulations The current accumulation of metric data from instruments.
+     * @param collectionTime The current collection timestamp.
+     * @returns The {@link MetricData} points or `null`.
+     */
+    buildMetrics(collector, instrumentDescriptor, currentAccumulations, collectionTime) {
+        this._stashAccumulations(currentAccumulations);
+        const unreportedAccumulations = this._getMergedUnreportedAccumulations(collector);
+        let result = unreportedAccumulations;
+        let aggregationTemporality;
+        // Check our last report time.
+        if (this._reportHistory.has(collector)) {
+            const last = this._reportHistory.get(collector);
+            const lastCollectionTime = last.collectionTime;
+            aggregationTemporality = last.aggregationTemporality;
+            // Use aggregation temporality + instrument to determine if we do a merge or a diff of
+            // previous. We have the following four scenarios:
+            // 1. Cumulative Aggregation (temporality) + Delta recording (sync instrument).
+            //    Here we merge with our last record to get a cumulative aggregation.
+            // 2. Cumulative Aggregation + Cumulative recording (async instrument).
+            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
+            //    Here we merge with our last record to get a cumulative aggregation.
+            // 3. Delta Aggregation + Delta recording
+            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
+            // 4. Delta Aggregation + Cumulative recording.
+            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
+            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
+            if (aggregationTemporality === AggregationTemporality_1.AggregationTemporality.CUMULATIVE) {
+                // We need to make sure the current delta recording gets merged into the previous cumulative
+                // for the next cumulative recording.
+                result = TemporalMetricProcessor.merge(last.accumulations, unreportedAccumulations, this._aggregator);
+            }
+            else {
+                result = TemporalMetricProcessor.calibrateStartTime(last.accumulations, unreportedAccumulations, lastCollectionTime);
+            }
+        }
+        else {
+            // Call into user code to select aggregation temporality for the instrument.
+            aggregationTemporality = collector.selectAggregationTemporality(instrumentDescriptor.type);
+        }
+        // Update last reported (cumulative) accumulation.
+        this._reportHistory.set(collector, {
+            accumulations: result,
+            collectionTime,
+            aggregationTemporality,
+        });
+        const accumulationRecords = AttributesMapToAccumulationRecords(result);
+        // do not convert to metric data if there is nothing to convert.
+        if (accumulationRecords.length === 0) {
+            return undefined;
+        }
+        return this._aggregator.toMetricData(instrumentDescriptor, aggregationTemporality, accumulationRecords, 
+        /* endTime */ collectionTime);
+    }
+    _stashAccumulations(currentAccumulation) {
+        const registeredCollectors = this._unreportedAccumulations.keys();
+        for (const collector of registeredCollectors) {
+            let stash = this._unreportedAccumulations.get(collector);
+            if (stash === undefined) {
+                stash = [];
+                this._unreportedAccumulations.set(collector, stash);
+            }
+            stash.push(currentAccumulation);
+        }
+    }
+    _getMergedUnreportedAccumulations(collector) {
+        let result = new HashMap_1.AttributeHashMap();
+        const unreportedList = this._unreportedAccumulations.get(collector);
+        this._unreportedAccumulations.set(collector, []);
+        if (unreportedList === undefined) {
+            return result;
+        }
+        for (const it of unreportedList) {
+            result = TemporalMetricProcessor.merge(result, it, this._aggregator);
+        }
+        return result;
+    }
+    static merge(last, current, aggregator) {
+        const result = last;
+        const iterator = current.entries();
+        let next = iterator.next();
+        while (next.done !== true) {
+            const [key, record, hash] = next.value;
+            if (last.has(key, hash)) {
+                const lastAccumulation = last.get(key, hash);
+                // last.has() returned true, lastAccumulation is present.
+                const accumulation = aggregator.merge(lastAccumulation, record);
+                result.set(key, accumulation, hash);
+            }
+            else {
+                result.set(key, record, hash);
+            }
+            next = iterator.next();
+        }
+        return result;
+    }
+    /**
+     * Calibrate the reported metric streams' startTime to lastCollectionTime. Leaves
+     * the new stream to be the initial observation time unchanged.
+     */
+    static calibrateStartTime(last, current, lastCollectionTime) {
+        for (const [key, hash] of last.keys()) {
+            const currentAccumulation = current.get(key, hash);
+            currentAccumulation?.setStartTime(lastCollectionTime);
+        }
+        return current;
+    }
+}
+exports.TemporalMetricProcessor = TemporalMetricProcessor;
+// TypeScript complains about converting 3 elements tuple to AccumulationRecord<T>.
+function AttributesMapToAccumulationRecords(map) {
+    return Array.from(map.entries());
+}
+//# sourceMappingURL=TemporalMetricProcessor.js.map
+
+/***/ }),
+
+/***/ 67953:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.equalsCaseInsensitive = exports.binarySearchUB = exports.setEquals = exports.callWithTimeout = exports.TimeoutError = exports.instrumentationScopeId = exports.hashAttributes = void 0;
+/**
+ * Converting the unordered attributes into unique identifier string.
+ * @param attributes user provided unordered Attributes.
+ */
+function hashAttributes(attributes) {
+    let keys = Object.keys(attributes);
+    if (keys.length === 0)
+        return '';
+    // Return a string that is stable on key orders.
+    keys = keys.sort();
+    return JSON.stringify(keys.map(key => [key, attributes[key]]));
+}
+exports.hashAttributes = hashAttributes;
+/**
+ * Converting the instrumentation scope object to a unique identifier string.
+ * @param instrumentationScope
+ */
+function instrumentationScopeId(instrumentationScope) {
+    return `${instrumentationScope.name}:${instrumentationScope.version ?? ''}:${instrumentationScope.schemaUrl ?? ''}`;
+}
+exports.instrumentationScopeId = instrumentationScopeId;
+/**
+ * Error that is thrown on timeouts.
+ */
+class TimeoutError extends Error {
+    constructor(message) {
+        super(message);
+        // manually adjust prototype to retain `instanceof` functionality when targeting ES5, see:
+        // https://github.com/Microsoft/TypeScript-wiki/blob/main/Breaking-Changes.md#extending-built-ins-like-error-array-and-map-may-no-longer-work
+        Object.setPrototypeOf(this, TimeoutError.prototype);
+    }
+}
+exports.TimeoutError = TimeoutError;
+/**
+ * Adds a timeout to a promise and rejects if the specified timeout has elapsed. Also rejects if the specified promise
+ * rejects, and resolves if the specified promise resolves.
+ *
+ * <p> NOTE: this operation will continue even after it throws a {@link TimeoutError}.
+ *
+ * @param promise promise to use with timeout.
+ * @param timeout the timeout in milliseconds until the returned promise is rejected.
+ */
+function callWithTimeout(promise, timeout) {
+    let timeoutHandle;
+    const timeoutPromise = new Promise(function timeoutFunction(_resolve, reject) {
+        timeoutHandle = setTimeout(function timeoutHandler() {
+            reject(new TimeoutError('Operation timed out.'));
+        }, timeout);
+    });
+    return Promise.race([promise, timeoutPromise]).then(result => {
+        clearTimeout(timeoutHandle);
+        return result;
+    }, reason => {
+        clearTimeout(timeoutHandle);
+        throw reason;
+    });
+}
+exports.callWithTimeout = callWithTimeout;
+function setEquals(lhs, rhs) {
+    if (lhs.size !== rhs.size) {
+        return false;
+    }
+    for (const item of lhs) {
+        if (!rhs.has(item)) {
+            return false;
+        }
+    }
+    return true;
+}
+exports.setEquals = setEquals;
+/**
+ * Binary search the sorted array to the find upper bound for the value.
+ * @param arr
+ * @param value
+ * @returns
+ */
+function binarySearchUB(arr, value) {
+    let lo = 0;
+    let hi = arr.length - 1;
+    let ret = arr.length;
+    while (hi >= lo) {
+        const mid = lo + Math.trunc((hi - lo) / 2);
+        if (arr[mid] < value) {
+            lo = mid + 1;
+        }
+        else {
+            ret = mid;
+            hi = mid - 1;
+        }
+    }
+    return ret;
+}
+exports.binarySearchUB = binarySearchUB;
+function equalsCaseInsensitive(lhs, rhs) {
+    return lhs.toLowerCase() === rhs.toLowerCase();
+}
+exports.equalsCaseInsensitive = equalsCaseInsensitive;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
+/***/ 10324:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.VERSION = void 0;
+// this is autogenerated file, see scripts/version-update.js
+exports.VERSION = '2.11.0';
+//# sourceMappingURL=version.js.map
+
+/***/ }),
+
+/***/ 67206:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DEFAULT_AGGREGATION = exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = exports.HISTOGRAM_AGGREGATION = exports.LAST_VALUE_AGGREGATION = exports.SUM_AGGREGATION = exports.DROP_AGGREGATION = exports.DefaultAggregation = exports.ExponentialHistogramAggregation = exports.ExplicitBucketHistogramAggregation = exports.HistogramAggregation = exports.LastValueAggregation = exports.SumAggregation = exports.DropAggregation = void 0;
+const api = __nccwpck_require__(63914);
+const aggregator_1 = __nccwpck_require__(72260);
+const MetricData_1 = __nccwpck_require__(74575);
+/**
+ * The default drop aggregation.
+ */
+class DropAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.DropAggregator();
+    createAggregator(_instrument) {
+        return DropAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.DropAggregation = DropAggregation;
+/**
+ * The default sum aggregation.
+ */
+class SumAggregation {
+    static MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(true);
+    static NON_MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(false);
+    createAggregator(instrument) {
+        switch (instrument.type) {
+            case MetricData_1.InstrumentType.COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+            case MetricData_1.InstrumentType.HISTOGRAM: {
+                return SumAggregation.MONOTONIC_INSTANCE;
+            }
+            default: {
+                return SumAggregation.NON_MONOTONIC_INSTANCE;
+            }
+        }
+    }
+}
+exports.SumAggregation = SumAggregation;
+/**
+ * The default last value aggregation.
+ */
+class LastValueAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.LastValueAggregator();
+    createAggregator(_instrument) {
+        return LastValueAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.LastValueAggregation = LastValueAggregation;
+/**
+ * The default histogram aggregation.
+
+ */
+class HistogramAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.HistogramAggregator([0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000], true);
+    createAggregator(_instrument) {
+        return HistogramAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.HistogramAggregation = HistogramAggregation;
+/**
+ * The explicit bucket histogram aggregation.
+ */
+class ExplicitBucketHistogramAggregation {
+    _boundaries;
+    _recordMinMax;
+    /**
+     * @param boundaries the bucket boundaries of the histogram aggregation
+     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+     */
+    constructor(boundaries, recordMinMax = true) {
+        if (boundaries == null) {
+            throw new Error('ExplicitBucketHistogramAggregation should be created with explicit boundaries, if a single bucket histogram is required, please pass an empty array');
+        }
+        // Copy the boundaries array for modification.
+        boundaries = boundaries.concat();
+        // We need to an ordered set to be able to correctly compute count for each
+        // boundary since we'll iterate on each in order.
+        boundaries = boundaries.sort((a, b) => a - b);
+        // Remove all Infinity from the boundaries.
+        const minusInfinityIndex = boundaries.lastIndexOf(-Infinity);
+        let infinityIndex = boundaries.indexOf(Infinity);
+        if (infinityIndex === -1) {
+            infinityIndex = undefined;
+        }
+        this._boundaries = boundaries.slice(minusInfinityIndex + 1, infinityIndex);
+        this._recordMinMax = recordMinMax;
+    }
+    createAggregator(_instrument) {
+        return new aggregator_1.HistogramAggregator(this._boundaries, this._recordMinMax);
+    }
+}
+exports.ExplicitBucketHistogramAggregation = ExplicitBucketHistogramAggregation;
+class ExponentialHistogramAggregation {
+    _maxSize;
+    _recordMinMax;
+    constructor(maxSize = 160, recordMinMax = true) {
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+    }
+    createAggregator(_instrument) {
+        return new aggregator_1.ExponentialHistogramAggregator(this._maxSize, this._recordMinMax);
+    }
+}
+exports.ExponentialHistogramAggregation = ExponentialHistogramAggregation;
+/**
+ * The default aggregation.
+ */
+class DefaultAggregation {
+    _resolve(instrument) {
+        // cast to unknown to disable complaints on the (unreachable) fallback.
+        switch (instrument.type) {
+            case MetricData_1.InstrumentType.COUNTER:
+            case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER: {
+                return exports.SUM_AGGREGATION;
+            }
+            case MetricData_1.InstrumentType.GAUGE:
+            case MetricData_1.InstrumentType.OBSERVABLE_GAUGE: {
+                return exports.LAST_VALUE_AGGREGATION;
+            }
+            case MetricData_1.InstrumentType.HISTOGRAM: {
+                if (instrument.advice.explicitBucketBoundaries) {
+                    return new ExplicitBucketHistogramAggregation(instrument.advice.explicitBucketBoundaries);
+                }
+                return exports.HISTOGRAM_AGGREGATION;
+            }
+        }
+        api.diag.warn(`Unable to recognize instrument type: ${instrument.type}`);
+        return exports.DROP_AGGREGATION;
+    }
+    createAggregator(instrument) {
+        return this._resolve(instrument).createAggregator(instrument);
+    }
+}
+exports.DefaultAggregation = DefaultAggregation;
+exports.DROP_AGGREGATION = new DropAggregation();
+exports.SUM_AGGREGATION = new SumAggregation();
+exports.LAST_VALUE_AGGREGATION = new LastValueAggregation();
+exports.HISTOGRAM_AGGREGATION = new HistogramAggregation();
+exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = new ExponentialHistogramAggregation();
+exports.DEFAULT_AGGREGATION = new DefaultAggregation();
+//# sourceMappingURL=Aggregation.js.map
+
+/***/ }),
+
+/***/ 54123:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.toAggregation = exports.AggregationType = void 0;
+const Aggregation_1 = __nccwpck_require__(67206);
+var AggregationType;
+(function (AggregationType) {
+    AggregationType[AggregationType["DEFAULT"] = 0] = "DEFAULT";
+    AggregationType[AggregationType["DROP"] = 1] = "DROP";
+    AggregationType[AggregationType["SUM"] = 2] = "SUM";
+    AggregationType[AggregationType["LAST_VALUE"] = 3] = "LAST_VALUE";
+    AggregationType[AggregationType["EXPLICIT_BUCKET_HISTOGRAM"] = 4] = "EXPLICIT_BUCKET_HISTOGRAM";
+    AggregationType[AggregationType["EXPONENTIAL_HISTOGRAM"] = 5] = "EXPONENTIAL_HISTOGRAM";
+})(AggregationType || (exports.AggregationType = AggregationType = {}));
+function toAggregation(option) {
+    switch (option.type) {
+        case AggregationType.DEFAULT:
+            return Aggregation_1.DEFAULT_AGGREGATION;
+        case AggregationType.DROP:
+            return Aggregation_1.DROP_AGGREGATION;
+        case AggregationType.SUM:
+            return Aggregation_1.SUM_AGGREGATION;
+        case AggregationType.LAST_VALUE:
+            return Aggregation_1.LAST_VALUE_AGGREGATION;
+        case AggregationType.EXPONENTIAL_HISTOGRAM: {
+            const expOption = option;
+            return new Aggregation_1.ExponentialHistogramAggregation(expOption.options?.maxSize, expOption.options?.recordMinMax);
+        }
+        case AggregationType.EXPLICIT_BUCKET_HISTOGRAM: {
+            const expOption = option;
+            if (expOption.options == null) {
+                return Aggregation_1.HISTOGRAM_AGGREGATION;
+            }
+            else {
+                return new Aggregation_1.ExplicitBucketHistogramAggregation(expOption.options?.boundaries, expOption.options?.recordMinMax);
+            }
+        }
+        default:
+            throw new Error('Unsupported Aggregation');
+    }
+}
+exports.toAggregation = toAggregation;
+//# sourceMappingURL=AggregationOption.js.map
+
+/***/ }),
+
+/***/ 14855:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.createMultiAttributesProcessor = exports.createNoopAttributesProcessor = void 0;
+class NoopAttributesProcessor {
+    process(incoming, _context) {
+        return incoming;
+    }
+}
+class MultiAttributesProcessor {
+    _processors;
+    constructor(processors) {
+        this._processors = processors;
+    }
+    process(incoming, context) {
+        let filteredAttributes = incoming;
+        for (const processor of this._processors) {
+            filteredAttributes = processor.process(filteredAttributes, context);
+        }
+        return filteredAttributes;
+    }
+}
+class AllowListProcessor {
+    _allowedAttributeNames;
+    constructor(allowedAttributeNames) {
+        this._allowedAttributeNames = new Set(allowedAttributeNames);
+    }
+    process(incoming, _context) {
+        const filteredAttributes = {};
+        for (const attributeName in incoming) {
+            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
+                this._allowedAttributeNames.has(attributeName)) {
+                filteredAttributes[attributeName] = incoming[attributeName];
+            }
+        }
+        return filteredAttributes;
+    }
+}
+class DenyListProcessor {
+    _deniedAttributeNames;
+    constructor(deniedAttributeNames) {
+        this._deniedAttributeNames = new Set(deniedAttributeNames);
+    }
+    process(incoming, _context) {
+        const filteredAttributes = {};
+        for (const attributeName in incoming) {
+            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
+                !this._deniedAttributeNames.has(attributeName)) {
+                filteredAttributes[attributeName] = incoming[attributeName];
+            }
+        }
+        return filteredAttributes;
+    }
+}
+/**
+ * @internal
+ *
+ * Create an {@link IAttributesProcessor} that acts as a simple pass-through for attributes.
+ */
+function createNoopAttributesProcessor() {
+    return NOOP;
+}
+exports.createNoopAttributesProcessor = createNoopAttributesProcessor;
+/**
+ * @internal
+ *
+ * Create an {@link IAttributesProcessor} that applies all processors from the provided list in order.
+ *
+ * @param processors Processors to apply in order.
+ */
+function createMultiAttributesProcessor(processors) {
+    return new MultiAttributesProcessor(processors);
+}
+exports.createMultiAttributesProcessor = createMultiAttributesProcessor;
+/**
+ * Create an {@link IAttributesProcessor} that filters by allowed attribute names and drops any names that are not in the
+ * allow list.
+ */
+function createAllowListAttributesProcessor(attributeAllowList) {
+    return new AllowListProcessor(attributeAllowList);
+}
+exports.createAllowListAttributesProcessor = createAllowListAttributesProcessor;
+/**
+ * Create an {@link IAttributesProcessor} that drops attributes based on the names provided in the deny list
+ */
+function createDenyListAttributesProcessor(attributeDenyList) {
+    return new DenyListProcessor(attributeDenyList);
+}
+exports.createDenyListAttributesProcessor = createDenyListAttributesProcessor;
+const NOOP = new NoopAttributesProcessor();
+//# sourceMappingURL=AttributesProcessor.js.map
+
+/***/ }),
+
+/***/ 74214:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.InstrumentSelector = void 0;
+const Predicate_1 = __nccwpck_require__(49361);
+class InstrumentSelector {
+    _nameFilter;
+    _type;
+    _unitFilter;
+    constructor(criteria) {
+        this._nameFilter = new Predicate_1.PatternPredicate(criteria?.name ?? '*');
+        this._type = criteria?.type;
+        this._unitFilter = new Predicate_1.ExactPredicate(criteria?.unit);
+    }
+    getType() {
+        return this._type;
+    }
+    getNameFilter() {
+        return this._nameFilter;
+    }
+    getUnitFilter() {
+        return this._unitFilter;
+    }
+}
+exports.InstrumentSelector = InstrumentSelector;
+//# sourceMappingURL=InstrumentSelector.js.map
+
+/***/ }),
+
+/***/ 68148:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterSelector = void 0;
+const Predicate_1 = __nccwpck_require__(49361);
+class MeterSelector {
+    _nameFilter;
+    _versionFilter;
+    _schemaUrlFilter;
+    constructor(criteria) {
+        this._nameFilter = new Predicate_1.ExactPredicate(criteria?.name);
+        this._versionFilter = new Predicate_1.ExactPredicate(criteria?.version);
+        this._schemaUrlFilter = new Predicate_1.ExactPredicate(criteria?.schemaUrl);
+    }
+    getNameFilter() {
+        return this._nameFilter;
+    }
+    /**
+     * TODO: semver filter? no spec yet.
+     */
+    getVersionFilter() {
+        return this._versionFilter;
+    }
+    getSchemaUrlFilter() {
+        return this._schemaUrlFilter;
+    }
+}
+exports.MeterSelector = MeterSelector;
+//# sourceMappingURL=MeterSelector.js.map
+
+/***/ }),
+
+/***/ 49361:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExactPredicate = exports.PatternPredicate = void 0;
+// https://tc39.es/proposal-regex-escaping
+// escape ^ $ \ .  + ? ( ) [ ] { } |
+// do not need to escape * as we interpret it as wildcard
+const ESCAPE = /[\^$\\.+?()[\]{}|]/g;
+/**
+ * Wildcard pattern predicate, supports patterns like `*`, `foo*`, `*bar`.
+ */
+class PatternPredicate {
+    _matchAll;
+    _regexp;
+    constructor(pattern) {
+        if (pattern === '*') {
+            this._matchAll = true;
+            this._regexp = /.*/;
+        }
+        else {
+            this._matchAll = false;
+            this._regexp = new RegExp(PatternPredicate.escapePattern(pattern));
+        }
+    }
+    match(str) {
+        if (this._matchAll) {
+            return true;
+        }
+        return this._regexp.test(str);
+    }
+    static escapePattern(pattern) {
+        return `^${pattern.replace(ESCAPE, '\\$&').replace('*', '.*')}$`;
+    }
+    static hasWildcard(pattern) {
+        return pattern.includes('*');
+    }
+}
+exports.PatternPredicate = PatternPredicate;
+class ExactPredicate {
+    _matchAll;
+    _pattern;
+    constructor(pattern) {
+        this._matchAll = pattern === undefined;
+        this._pattern = pattern;
+    }
+    match(str) {
+        if (this._matchAll) {
+            return true;
+        }
+        if (str === this._pattern) {
+            return true;
+        }
+        return false;
+    }
+}
+exports.ExactPredicate = ExactPredicate;
+//# sourceMappingURL=Predicate.js.map
+
+/***/ }),
+
+/***/ 6672:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getConflictResolutionRecipe = exports.getDescriptionResolutionRecipe = exports.getTypeConflictResolutionRecipe = exports.getUnitConflictResolutionRecipe = exports.getValueTypeConflictResolutionRecipe = exports.getIncompatibilityDetails = void 0;
+function getIncompatibilityDetails(existing, otherDescriptor) {
+    let incompatibility = '';
+    if (existing.unit !== otherDescriptor.unit) {
+        incompatibility += `\t- Unit '${existing.unit}' does not match '${otherDescriptor.unit}'\n`;
+    }
+    if (existing.type !== otherDescriptor.type) {
+        incompatibility += `\t- Type '${existing.type}' does not match '${otherDescriptor.type}'\n`;
+    }
+    if (existing.valueType !== otherDescriptor.valueType) {
+        incompatibility += `\t- Value Type '${existing.valueType}' does not match '${otherDescriptor.valueType}'\n`;
+    }
+    if (existing.description !== otherDescriptor.description) {
+        incompatibility += `\t- Description '${existing.description}' does not match '${otherDescriptor.description}'\n`;
+    }
+    return incompatibility;
+}
+exports.getIncompatibilityDetails = getIncompatibilityDetails;
+function getValueTypeConflictResolutionRecipe(existing, otherDescriptor) {
+    return `\t- use valueType '${existing.valueType}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+exports.getValueTypeConflictResolutionRecipe = getValueTypeConflictResolutionRecipe;
+function getUnitConflictResolutionRecipe(existing, otherDescriptor) {
+    return `\t- use unit '${existing.unit}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+exports.getUnitConflictResolutionRecipe = getUnitConflictResolutionRecipe;
+function getTypeConflictResolutionRecipe(existing, otherDescriptor) {
+    const selector = {
+        name: otherDescriptor.name,
+        type: otherDescriptor.type,
+        unit: otherDescriptor.unit,
+    };
+    const selectorString = JSON.stringify(selector);
+    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'`;
+}
+exports.getTypeConflictResolutionRecipe = getTypeConflictResolutionRecipe;
+function getDescriptionResolutionRecipe(existing, otherDescriptor) {
+    const selector = {
+        name: otherDescriptor.name,
+        type: otherDescriptor.type,
+        unit: otherDescriptor.unit,
+    };
+    const selectorString = JSON.stringify(selector);
+    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'
+    \t- OR - create a new view with the name ${existing.name} and description '${existing.description}' and InstrumentSelector ${selectorString}
+    \t- OR - create a new view with the name ${otherDescriptor.name} and description '${existing.description}' and InstrumentSelector ${selectorString}`;
+}
+exports.getDescriptionResolutionRecipe = getDescriptionResolutionRecipe;
+function getConflictResolutionRecipe(existing, otherDescriptor) {
+    // Conflicts that cannot be solved via views.
+    if (existing.valueType !== otherDescriptor.valueType) {
+        return getValueTypeConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    if (existing.unit !== otherDescriptor.unit) {
+        return getUnitConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    // Conflicts that can be solved via views.
+    if (existing.type !== otherDescriptor.type) {
+        // this will automatically solve possible description conflicts.
+        return getTypeConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    if (existing.description !== otherDescriptor.description) {
+        return getDescriptionResolutionRecipe(existing, otherDescriptor);
+    }
+    return '';
+}
+exports.getConflictResolutionRecipe = getConflictResolutionRecipe;
+//# sourceMappingURL=RegistrationConflicts.js.map
+
+/***/ }),
+
+/***/ 85519:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.View = void 0;
+const Predicate_1 = __nccwpck_require__(49361);
+const AttributesProcessor_1 = __nccwpck_require__(14855);
+const InstrumentSelector_1 = __nccwpck_require__(74214);
+const MeterSelector_1 = __nccwpck_require__(68148);
+const AggregationOption_1 = __nccwpck_require__(54123);
+function isSelectorNotProvided(options) {
+    return (options.instrumentName == null &&
+        options.instrumentType == null &&
+        options.instrumentUnit == null &&
+        options.meterName == null &&
+        options.meterVersion == null &&
+        options.meterSchemaUrl == null);
+}
+function validateViewOptions(viewOptions) {
+    // If no criteria is provided, the SDK SHOULD treat it as an error.
+    // It is recommended that the SDK implementations fail fast.
+    if (isSelectorNotProvided(viewOptions)) {
+        throw new Error('Cannot create view with no selector arguments supplied');
+    }
+    // the SDK SHOULD NOT allow Views with a specified name to be declared with instrument selectors that
+    // may select more than one instrument (e.g. wild card instrument name) in the same Meter.
+    if (viewOptions.name != null &&
+        (viewOptions?.instrumentName == null ||
+            Predicate_1.PatternPredicate.hasWildcard(viewOptions.instrumentName))) {
+        throw new Error('Views with a specified name must be declared with an instrument selector that selects at most one instrument per meter.');
+    }
+}
+/**
+ * Can be passed to a {@link MeterProvider} to select instruments and alter their metric stream.
+ */
+class View {
+    name;
+    description;
+    aggregation;
+    attributesProcessor;
+    instrumentSelector;
+    meterSelector;
+    aggregationCardinalityLimit;
+    /**
+     * Create a new {@link View} instance.
+     *
+     * Parameters can be categorized as two types:
+     *  Instrument selection criteria: Used to describe the instrument(s) this view will be applied to.
+     *  Will be treated as additive (the Instrument has to meet all the provided criteria to be selected).
+     *
+     *  Metric stream altering: Alter the metric stream of instruments selected by instrument selection criteria.
+     *
+     * @param viewOptions {@link ViewOptions} for altering the metric stream and instrument selection.
+     * @param viewOptions.name
+     * Alters the metric stream:
+     *  This will be used as the name of the metrics stream.
+     *  If not provided, the original Instrument name will be used.
+     * @param viewOptions.description
+     * Alters the metric stream:
+     *  This will be used as the description of the metrics stream.
+     *  If not provided, the original Instrument description will be used by default.
+     * @param viewOptions.attributesProcessors
+     * Alters the metric stream:
+     *  If provided, the attributes will be modified as defined by the added processors.
+     *  If not provided, all attribute keys will be used by default.
+     * @param viewOptions.aggregationCardinalityLimit
+     * Alters the metric stream:
+     *  Sets a limit on the number of unique attribute combinations (cardinality) that can be aggregated.
+     *  If not provided, the default limit of 2000 will be used.
+     * @param viewOptions.aggregation
+     * Alters the metric stream:
+     *  Alters the {@link Aggregation} of the metric stream.
+     * @param viewOptions.instrumentName
+     * Instrument selection criteria:
+     *  Original name of the Instrument(s) with wildcard support.
+     * @param viewOptions.instrumentType
+     * Instrument selection criteria:
+     *  The original type of the Instrument(s).
+     * @param viewOptions.instrumentUnit
+     * Instrument selection criteria:
+     *  The unit of the Instrument(s).
+     * @param viewOptions.meterName
+     * Instrument selection criteria:
+     *  The name of the Meter. No wildcard support, name must match the meter exactly.
+     * @param viewOptions.meterVersion
+     * Instrument selection criteria:
+     *  The version of the Meter. No wildcard support, version must match exactly.
+     * @param viewOptions.meterSchemaUrl
+     * Instrument selection criteria:
+     *  The schema URL of the Meter. No wildcard support, schema URL must match exactly.
+     *
+     * @example
+     * // Create a view that changes the Instrument 'my.instrument' to use to an
+     * // ExplicitBucketHistogramAggregation with the boundaries [20, 30, 40]
+     * new View({
+     *   aggregation: new ExplicitBucketHistogramAggregation([20, 30, 40]),
+     *   instrumentName: 'my.instrument'
+     * })
+     */
+    constructor(viewOptions) {
+        validateViewOptions(viewOptions);
+        // Create multi-processor if attributesProcessors are defined.
+        if (viewOptions.attributesProcessors != null) {
+            this.attributesProcessor = (0, AttributesProcessor_1.createMultiAttributesProcessor)(viewOptions.attributesProcessors);
+        }
+        else {
+            this.attributesProcessor = (0, AttributesProcessor_1.createNoopAttributesProcessor)();
+        }
+        this.name = viewOptions.name;
+        this.description = viewOptions.description;
+        this.aggregation = (0, AggregationOption_1.toAggregation)(viewOptions.aggregation ?? { type: AggregationOption_1.AggregationType.DEFAULT });
+        this.instrumentSelector = new InstrumentSelector_1.InstrumentSelector({
+            name: viewOptions.instrumentName,
+            type: viewOptions.instrumentType,
+            unit: viewOptions.instrumentUnit,
+        });
+        this.meterSelector = new MeterSelector_1.MeterSelector({
+            name: viewOptions.meterName,
+            version: viewOptions.meterVersion,
+            schemaUrl: viewOptions.meterSchemaUrl,
+        });
+        this.aggregationCardinalityLimit = viewOptions.aggregationCardinalityLimit;
+    }
+}
+exports.View = View;
+//# sourceMappingURL=View.js.map
+
+/***/ }),
+
+/***/ 37164:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ViewRegistry = void 0;
+class ViewRegistry {
+    _registeredViews = [];
+    addView(view) {
+        this._registeredViews.push(view);
+    }
+    findViews(instrument, meter) {
+        const views = this._registeredViews.filter(registeredView => {
+            return (this._matchInstrument(registeredView.instrumentSelector, instrument) &&
+                this._matchMeter(registeredView.meterSelector, meter));
+        });
+        return views;
+    }
+    _matchInstrument(selector, instrument) {
+        return ((selector.getType() === undefined ||
+            instrument.type === selector.getType()) &&
+            selector.getNameFilter().match(instrument.name) &&
+            selector.getUnitFilter().match(instrument.unit));
+    }
+    _matchMeter(selector, meter) {
+        return (selector.getNameFilter().match(meter.name) &&
+            (meter.version === undefined ||
+                selector.getVersionFilter().match(meter.version)) &&
+            (meter.schemaUrl === undefined ||
+                selector.getSchemaUrlFilter().match(meter.schemaUrl)));
+    }
+}
+exports.ViewRegistry = ViewRegistry;
+//# sourceMappingURL=ViewRegistry.js.map
+
+/***/ }),
+
 /***/ 8458:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -30950,7 +35644,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.OTLPMetricExporter = void 0;
 const exporter_metrics_otlp_http_1 = __nccwpck_require__(78816);
 const otlp_transformer_1 = __nccwpck_require__(69107);
-const node_http_1 = __nccwpck_require__(52207);
+const node_http_1 = __nccwpck_require__(74588);
 const semconv_1 = __nccwpck_require__(58419);
 class OTLPMetricExporter extends exporter_metrics_otlp_http_1.OTLPMetricExporterBase {
     _url;
@@ -31061,7 +35755,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.OTLPTraceExporter = void 0;
 const otlp_exporter_base_1 = __nccwpck_require__(66909);
 const otlp_transformer_1 = __nccwpck_require__(69107);
-const node_http_1 = __nccwpck_require__(52207);
+const node_http_1 = __nccwpck_require__(74588);
 const semconv_1 = __nccwpck_require__(91911);
 /**
  * Collector Trace Exporter for Node with protobuf
@@ -31352,7 +36046,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.convertLegacyHttpOptions = void 0;
 const api_1 = __nccwpck_require__(63914);
 const otlp_node_http_configuration_1 = __nccwpck_require__(49472);
-const index_node_http_1 = __nccwpck_require__(52207);
+const index_node_http_1 = __nccwpck_require__(74588);
 const otlp_node_http_env_configuration_1 = __nccwpck_require__(26494);
 const convert_legacy_http_options_1 = __nccwpck_require__(27259);
 function convertLegacyAgentOptions(config) {
@@ -31768,7 +36462,7 @@ exports.getSharedConfigurationFromEnvironment = getSharedConfigurationFromEnviro
 
 /***/ }),
 
-/***/ 52207:
+/***/ 74588:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 
@@ -34107,7 +38801,7 @@ exports.createExportMetricsServiceRequest = exports.toMetric = exports.toScopeMe
  * SPDX-License-Identifier: Apache-2.0
  */
 const api_1 = __nccwpck_require__(63914);
-const sdk_metrics_1 = __nccwpck_require__(89174);
+const sdk_metrics_1 = __nccwpck_require__(15995);
 const internal_types_1 = __nccwpck_require__(48224);
 const internal_1 = __nccwpck_require__(19308);
 function toResourceMetrics(resourceMetrics, encoder) {
@@ -34320,7 +39014,7 @@ exports.serializeMetricsExportRequest = void 0;
  * SPDX-License-Identifier: Apache-2.0
  */
 const api_1 = __nccwpck_require__(63914);
-const sdk_metrics_1 = __nccwpck_require__(89174);
+const sdk_metrics_1 = __nccwpck_require__(15995);
 const common_serializer_1 = __nccwpck_require__(60549);
 const protobuf_size_estimator_1 = __nccwpck_require__(85537);
 const protobuf_writer_1 = __nccwpck_require__(4912);
@@ -35452,6 +40146,4700 @@ exports.ProtobufTraceSerializer = {
 
 /***/ }),
 
+/***/ 29971:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isValidName = exports.isDescriptorCompatibleWith = exports.createInstrumentDescriptorWithView = exports.createInstrumentDescriptor = void 0;
+const api_1 = __nccwpck_require__(63914);
+const utils_1 = __nccwpck_require__(20358);
+function createInstrumentDescriptor(name, type, options) {
+    if (!isValidName(name)) {
+        api_1.diag.warn(`Invalid metric name: "${name}". The metric name should be a ASCII string with a length no greater than 255 characters.`);
+    }
+    return {
+        name,
+        type,
+        description: options?.description ?? '',
+        unit: options?.unit ?? '',
+        valueType: options?.valueType ?? api_1.ValueType.DOUBLE,
+        advice: options?.advice ?? {},
+    };
+}
+exports.createInstrumentDescriptor = createInstrumentDescriptor;
+function createInstrumentDescriptorWithView(view, instrument) {
+    return {
+        name: view.name ?? instrument.name,
+        description: view.description ?? instrument.description,
+        type: instrument.type,
+        unit: instrument.unit,
+        valueType: instrument.valueType,
+        advice: instrument.advice,
+    };
+}
+exports.createInstrumentDescriptorWithView = createInstrumentDescriptorWithView;
+function isDescriptorCompatibleWith(descriptor, otherDescriptor) {
+    // Names are case-insensitive strings.
+    return ((0, utils_1.equalsCaseInsensitive)(descriptor.name, otherDescriptor.name) &&
+        descriptor.unit === otherDescriptor.unit &&
+        descriptor.type === otherDescriptor.type &&
+        descriptor.valueType === otherDescriptor.valueType);
+}
+exports.isDescriptorCompatibleWith = isDescriptorCompatibleWith;
+// ASCII string with a length no greater than 255 characters.
+// NB: the first character counted separately from the rest.
+const NAME_REGEXP = /^[a-z][a-z0-9_.\-/]{0,254}$/i;
+function isValidName(name) {
+    return NAME_REGEXP.test(name);
+}
+exports.isValidName = isValidName;
+//# sourceMappingURL=InstrumentDescriptor.js.map
+
+/***/ }),
+
+/***/ 18233:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isObservableInstrument = exports.ObservableUpDownCounterInstrument = exports.ObservableGaugeInstrument = exports.ObservableCounterInstrument = exports.ObservableInstrument = exports.HistogramInstrument = exports.GaugeInstrument = exports.CounterInstrument = exports.UpDownCounterInstrument = exports.SyncInstrument = void 0;
+const api_1 = __nccwpck_require__(63914);
+class SyncInstrument {
+    _writableMetricStorage;
+    _descriptor;
+    constructor(writableMetricStorage, descriptor) {
+        this._writableMetricStorage = writableMetricStorage;
+        this._descriptor = descriptor;
+    }
+    _record(value, attributes = {}, context) {
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        if (this._descriptor.valueType === api_1.ValueType.INT &&
+            !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._descriptor.name}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        this._writableMetricStorage.record(value, attributes, context, Date.now());
+    }
+}
+exports.SyncInstrument = SyncInstrument;
+/**
+ * The class implements {@link UpDownCounter} interface.
+ */
+class UpDownCounterInstrument extends SyncInstrument {
+    /**
+     * Increment value of counter by the input. Inputs may be negative.
+     */
+    add(value, attributes, ctx) {
+        this._record(value, attributes, ctx);
+    }
+}
+exports.UpDownCounterInstrument = UpDownCounterInstrument;
+/**
+ * The class implements {@link Counter} interface.
+ */
+class CounterInstrument extends SyncInstrument {
+    /**
+     * Increment value of counter by the input. Inputs may not be negative.
+     */
+    add(value, attributes, ctx) {
+        if (value < 0) {
+            api_1.diag.warn(`negative value provided to counter ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        this._record(value, attributes, ctx);
+    }
+}
+exports.CounterInstrument = CounterInstrument;
+/**
+ * The class implements {@link Gauge} interface.
+ */
+class GaugeInstrument extends SyncInstrument {
+    /**
+     * Records a measurement.
+     */
+    record(value, attributes, ctx) {
+        this._record(value, attributes, ctx);
+    }
+}
+exports.GaugeInstrument = GaugeInstrument;
+/**
+ * The class implements {@link Histogram} interface.
+ */
+class HistogramInstrument extends SyncInstrument {
+    /**
+     * Records a measurement. Value of the measurement must not be negative.
+     */
+    record(value, attributes, ctx) {
+        if (value < 0) {
+            api_1.diag.warn(`negative value provided to histogram ${this._descriptor.name}: ${value}`);
+            return;
+        }
+        this._record(value, attributes, ctx);
+    }
+}
+exports.HistogramInstrument = HistogramInstrument;
+class ObservableInstrument {
+    /** @internal */
+    _metricStorages;
+    /** @internal */
+    _descriptor;
+    _observableRegistry;
+    constructor(descriptor, metricStorages, observableRegistry) {
+        this._descriptor = descriptor;
+        this._metricStorages = metricStorages;
+        this._observableRegistry = observableRegistry;
+    }
+    /**
+     * @see {Observable.addCallback}
+     */
+    addCallback(callback) {
+        this._observableRegistry.addCallback(callback, this);
+    }
+    /**
+     * @see {Observable.removeCallback}
+     */
+    removeCallback(callback) {
+        this._observableRegistry.removeCallback(callback, this);
+    }
+}
+exports.ObservableInstrument = ObservableInstrument;
+class ObservableCounterInstrument extends ObservableInstrument {
+}
+exports.ObservableCounterInstrument = ObservableCounterInstrument;
+class ObservableGaugeInstrument extends ObservableInstrument {
+}
+exports.ObservableGaugeInstrument = ObservableGaugeInstrument;
+class ObservableUpDownCounterInstrument extends ObservableInstrument {
+}
+exports.ObservableUpDownCounterInstrument = ObservableUpDownCounterInstrument;
+function isObservableInstrument(it) {
+    return it instanceof ObservableInstrument;
+}
+exports.isObservableInstrument = isObservableInstrument;
+//# sourceMappingURL=Instruments.js.map
+
+/***/ }),
+
+/***/ 80730:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.Meter = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(29971);
+const Instruments_1 = __nccwpck_require__(18233);
+const MetricData_1 = __nccwpck_require__(48724);
+/**
+ * This class implements the {@link IMeter} interface.
+ */
+class Meter {
+    _meterSharedState;
+    constructor(meterSharedState) {
+        this._meterSharedState = meterSharedState;
+    }
+    /**
+     * Create a {@link Gauge} instrument.
+     */
+    createGauge(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.GAUGE, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.GaugeInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link Histogram} instrument.
+     */
+    createHistogram(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.HISTOGRAM, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.HistogramInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link Counter} instrument.
+     */
+    createCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.COUNTER, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.CounterInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link UpDownCounter} instrument.
+     */
+    createUpDownCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.UP_DOWN_COUNTER, options);
+        const storage = this._meterSharedState.registerMetricStorage(descriptor);
+        return new Instruments_1.UpDownCounterInstrument(storage, descriptor);
+    }
+    /**
+     * Create a {@link ObservableGauge} instrument.
+     */
+    createObservableGauge(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_GAUGE, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableGaugeInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * Create a {@link ObservableCounter} instrument.
+     */
+    createObservableCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_COUNTER, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * Create a {@link ObservableUpDownCounter} instrument.
+     */
+    createObservableUpDownCounter(name, options) {
+        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER, options);
+        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+        return new Instruments_1.ObservableUpDownCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+    }
+    /**
+     * @see {@link Meter.addBatchObservableCallback}
+     */
+    addBatchObservableCallback(callback, observables) {
+        this._meterSharedState.observableRegistry.addBatchCallback(callback, observables);
+    }
+    /**
+     * @see {@link Meter.removeBatchObservableCallback}
+     */
+    removeBatchObservableCallback(callback, observables) {
+        this._meterSharedState.observableRegistry.removeBatchCallback(callback, observables);
+    }
+}
+exports.Meter = Meter;
+//# sourceMappingURL=Meter.js.map
+
+/***/ }),
+
+/***/ 11095:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterProvider = void 0;
+const api_1 = __nccwpck_require__(63914);
+const resources_1 = __nccwpck_require__(75647);
+const MetricReader_1 = __nccwpck_require__(36071);
+const MeterProviderSharedState_1 = __nccwpck_require__(8563);
+const MetricCollector_1 = __nccwpck_require__(59090);
+const View_1 = __nccwpck_require__(28752);
+/**
+ * This class implements the {@link MeterProvider} interface.
+ */
+class MeterProvider {
+    _sharedState;
+    _shutdown = false;
+    constructor(options) {
+        this._sharedState = new MeterProviderSharedState_1.MeterProviderSharedState(options?.resource ?? (0, resources_1.defaultResource)());
+        if (options?.views != null && options.views.length > 0) {
+            for (const viewOption of options.views) {
+                this._sharedState.viewRegistry.addView(new View_1.View(viewOption));
+            }
+        }
+        if (options?.readers != null && options.readers.length > 0) {
+            for (const metricReader of options.readers) {
+                const collector = new MetricCollector_1.MetricCollector(this._sharedState, metricReader);
+                metricReader.setMetricProducer(collector);
+                this._sharedState.metricCollectors.push(collector);
+                if (options.sdkMetricsEnabled && metricReader instanceof MetricReader_1.MetricReader) {
+                    metricReader._setSelfObsMeterProvider(this);
+                }
+            }
+        }
+    }
+    /**
+     * Get a meter with the configuration of the MeterProvider.
+     */
+    getMeter(name, version = '', options = {}) {
+        // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/sdk.md#meter-creation
+        if (this._shutdown) {
+            api_1.diag.warn('A shutdown MeterProvider cannot provide a Meter');
+            return (0, api_1.createNoopMeter)();
+        }
+        return this._sharedState.getMeterSharedState({
+            name,
+            version,
+            schemaUrl: options.schemaUrl,
+        }).meter;
+    }
+    /**
+     * Shut down the MeterProvider and all registered
+     * MetricReaders.
+     *
+     * Returns a promise which is resolved when all flushes are complete.
+     */
+    async shutdown(options) {
+        if (this._shutdown) {
+            api_1.diag.warn('shutdown may only be called once per MeterProvider');
+            return;
+        }
+        this._shutdown = true;
+        await Promise.all(this._sharedState.metricCollectors.map(collector => {
+            return collector.shutdown(options);
+        }));
+    }
+    /**
+     * Notifies all registered MetricReaders to flush any buffered data.
+     *
+     * Returns a promise which is resolved when all flushes are complete.
+     */
+    async forceFlush(options) {
+        // do not flush after shutdown
+        if (this._shutdown) {
+            api_1.diag.warn('invalid attempt to force flush after MeterProvider shutdown');
+            return;
+        }
+        await Promise.all(this._sharedState.metricCollectors.map(collector => {
+            return collector.forceFlush(options);
+        }));
+    }
+}
+exports.MeterProvider = MeterProvider;
+//# sourceMappingURL=MeterProvider.js.map
+
+/***/ }),
+
+/***/ 54943:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.BatchObservableResultImpl = exports.ObservableResultImpl = void 0;
+const api_1 = __nccwpck_require__(63914);
+const HashMap_1 = __nccwpck_require__(29899);
+const Instruments_1 = __nccwpck_require__(18233);
+/**
+ * The class implements {@link ObservableResult} interface.
+ */
+class ObservableResultImpl {
+    /**
+     * @internal
+     */
+    _buffer = new HashMap_1.AttributeHashMap();
+    _instrumentName;
+    _valueType;
+    constructor(instrumentName, valueType) {
+        this._instrumentName = instrumentName;
+        this._valueType = valueType;
+    }
+    /**
+     * Observe a measurement of the value associated with the given attributes.
+     */
+    observe(value, attributes = {}) {
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${this._instrumentName}: ${value}`);
+            return;
+        }
+        if (this._valueType === api_1.ValueType.INT && !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._instrumentName}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        this._buffer.set(attributes, value);
+    }
+}
+exports.ObservableResultImpl = ObservableResultImpl;
+/**
+ * The class implements {@link BatchObservableCallback} interface.
+ */
+class BatchObservableResultImpl {
+    /**
+     * @internal
+     */
+    _buffer = new Map();
+    /**
+     * Observe a measurement of the value associated with the given attributes.
+     */
+    observe(metric, value, attributes = {}) {
+        if (!(0, Instruments_1.isObservableInstrument)(metric)) {
+            return;
+        }
+        let map = this._buffer.get(metric);
+        if (map == null) {
+            map = new HashMap_1.AttributeHashMap();
+            this._buffer.set(metric, map);
+        }
+        if (typeof value !== 'number') {
+            api_1.diag.warn(`non-number value provided to metric ${metric._descriptor.name}: ${value}`);
+            return;
+        }
+        if (metric._descriptor.valueType === api_1.ValueType.INT &&
+            !Number.isInteger(value)) {
+            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${metric._descriptor.name}, ignoring the fractional digits.`);
+            value = Math.trunc(value);
+            // ignore non-finite values.
+            if (!Number.isInteger(value)) {
+                return;
+            }
+        }
+        map.set(attributes, value);
+    }
+}
+exports.BatchObservableResultImpl = BatchObservableResultImpl;
+//# sourceMappingURL=ObservableResult.js.map
+
+/***/ }),
+
+/***/ 68108:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DropAggregator = void 0;
+const types_1 = __nccwpck_require__(8216);
+/** Basic aggregator for None which keeps no recorded value. */
+class DropAggregator {
+    kind = types_1.AggregatorKind.DROP;
+    createAccumulation() {
+        return undefined;
+    }
+    merge(_previous, _delta) {
+        return undefined;
+    }
+    diff(_previous, _current) {
+        return undefined;
+    }
+    toMetricData(_descriptor, _aggregationTemporality, _accumulationByAttributes, _endTime) {
+        return undefined;
+    }
+}
+exports.DropAggregator = DropAggregator;
+//# sourceMappingURL=Drop.js.map
+
+/***/ }),
+
+/***/ 28782:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = void 0;
+const types_1 = __nccwpck_require__(8216);
+const MetricData_1 = __nccwpck_require__(48724);
+const api_1 = __nccwpck_require__(63914);
+const Buckets_1 = __nccwpck_require__(33681);
+const getMapping_1 = __nccwpck_require__(19773);
+const util_1 = __nccwpck_require__(37412);
+// HighLow is a utility class used for computing a common scale for
+// two exponential histogram accumulations
+class HighLow {
+    static combine(h1, h2) {
+        return new HighLow(Math.min(h1.low, h2.low), Math.max(h1.high, h2.high));
+    }
+    low;
+    high;
+    constructor(low, high) {
+        this.low = low;
+        this.high = high;
+    }
+}
+const MAX_SCALE = 20;
+const DEFAULT_MAX_SIZE = 160;
+const MIN_MAX_SIZE = 2;
+class ExponentialHistogramAccumulation {
+    startTime;
+    _maxSize;
+    _recordMinMax;
+    _sum;
+    _count;
+    _zeroCount;
+    _min;
+    _max;
+    _positive;
+    _negative;
+    _mapping;
+    constructor(startTime, maxSize = DEFAULT_MAX_SIZE, recordMinMax = true, sum = 0, count = 0, zeroCount = 0, min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY, positive = new Buckets_1.Buckets(), negative = new Buckets_1.Buckets(), mapping = (0, getMapping_1.getMapping)(MAX_SCALE)) {
+        this.startTime = startTime;
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+        this._sum = sum;
+        this._count = count;
+        this._zeroCount = zeroCount;
+        this._min = min;
+        this._max = max;
+        this._positive = positive;
+        this._negative = negative;
+        this._mapping = mapping;
+        if (this._maxSize < MIN_MAX_SIZE) {
+            api_1.diag.warn(`Exponential Histogram Max Size set to ${this._maxSize}, \
+                changing to the minimum size of: ${MIN_MAX_SIZE}`);
+            this._maxSize = MIN_MAX_SIZE;
+        }
+    }
+    /**
+     * record updates a histogram with a single count
+     * @param {Number} value
+     */
+    record(value) {
+        this.updateByIncrement(value, 1);
+    }
+    /**
+     * Sets the start time for this accumulation
+     * @param {HrTime} startTime
+     */
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    /**
+     * Returns the datapoint representation of this accumulation
+     * @param {HrTime} startTime
+     */
+    toPointValue() {
+        return {
+            hasMinMax: this._recordMinMax,
+            min: this.min,
+            max: this.max,
+            sum: this.sum,
+            positive: {
+                offset: this.positive.offset,
+                bucketCounts: this.positive.counts(),
+            },
+            negative: {
+                offset: this.negative.offset,
+                bucketCounts: this.negative.counts(),
+            },
+            count: this.count,
+            scale: this.scale,
+            zeroCount: this.zeroCount,
+        };
+    }
+    /**
+     * @returns {Number} The sum of values recorded by this accumulation
+     */
+    get sum() {
+        return this._sum;
+    }
+    /**
+     * @returns {Number} The minimum value recorded by this accumulation
+     */
+    get min() {
+        return this._min;
+    }
+    /**
+     * @returns {Number} The maximum value recorded by this accumulation
+     */
+    get max() {
+        return this._max;
+    }
+    /**
+     * @returns {Number} The count of values recorded by this accumulation
+     */
+    get count() {
+        return this._count;
+    }
+    /**
+     * @returns {Number} The number of 0 values recorded by this accumulation
+     */
+    get zeroCount() {
+        return this._zeroCount;
+    }
+    /**
+     * @returns {Number} The scale used by this accumulation
+     */
+    get scale() {
+        if (this._count === this._zeroCount) {
+            // all zeros! scale doesn't matter, use zero
+            return 0;
+        }
+        return this._mapping.scale;
+    }
+    /**
+     * positive holds the positive values
+     * @returns {Buckets}
+     */
+    get positive() {
+        return this._positive;
+    }
+    /**
+     * negative holds the negative values by their absolute value
+     * @returns {Buckets}
+     */
+    get negative() {
+        return this._negative;
+    }
+    /**
+     * updateByIncr supports updating a histogram with a non-negative
+     * increment.
+     * @param value
+     * @param increment
+     */
+    updateByIncrement(value, increment) {
+        // Drop NaN and ±Infinity: they belong in no bucket, are not zero, and would
+        // corrupt sum/min/max.
+        if (!Number.isFinite(value)) {
+            return;
+        }
+        if (value > this._max) {
+            this._max = value;
+        }
+        if (value < this._min) {
+            this._min = value;
+        }
+        this._count += increment;
+        if (value === 0) {
+            this._zeroCount += increment;
+            return;
+        }
+        this._sum += value * increment;
+        if (value > 0) {
+            this._updateBuckets(this._positive, value, increment);
+        }
+        else {
+            this._updateBuckets(this._negative, -value, increment);
+        }
+    }
+    /**
+     * merge combines data from previous value into self
+     * @param {ExponentialHistogramAccumulation} previous
+     */
+    merge(previous) {
+        if (this._count === 0) {
+            this._min = previous.min;
+            this._max = previous.max;
+        }
+        else if (previous.count !== 0) {
+            if (previous.min < this.min) {
+                this._min = previous.min;
+            }
+            if (previous.max > this.max) {
+                this._max = previous.max;
+            }
+        }
+        this.startTime = previous.startTime;
+        this._sum += previous.sum;
+        this._count += previous.count;
+        this._zeroCount += previous.zeroCount;
+        const minScale = this._minScale(previous);
+        this._downscale(this.scale - minScale);
+        this._mergeBuckets(this.positive, previous, previous.positive, minScale);
+        this._mergeBuckets(this.negative, previous, previous.negative, minScale);
+    }
+    /**
+     * diff subtracts other from self
+     * @param {ExponentialHistogramAccumulation} other
+     */
+    diff(other) {
+        this._min = Infinity;
+        this._max = -Infinity;
+        this._sum -= other.sum;
+        this._count -= other.count;
+        this._zeroCount -= other.zeroCount;
+        const minScale = this._minScale(other);
+        this._downscale(this.scale - minScale);
+        this._diffBuckets(this.positive, other, other.positive, minScale);
+        this._diffBuckets(this.negative, other, other.negative, minScale);
+    }
+    /**
+     * clone returns a deep copy of self
+     * @returns {ExponentialHistogramAccumulation}
+     */
+    clone() {
+        return new ExponentialHistogramAccumulation(this.startTime, this._maxSize, this._recordMinMax, this._sum, this._count, this._zeroCount, this._min, this._max, this.positive.clone(), this.negative.clone(), this._mapping);
+    }
+    /**
+     * _updateBuckets maps the incoming value to a bucket index for the current
+     * scale. If the bucket index is outside of the range of the backing array,
+     * it will rescale the backing array and update the mapping for the new scale.
+     */
+    _updateBuckets(buckets, value, increment) {
+        let index = this._mapping.mapToIndex(value);
+        // rescale the mapping if needed
+        let rescalingNeeded = false;
+        let high = 0;
+        let low = 0;
+        if (buckets.length === 0) {
+            buckets.indexStart = index;
+            buckets.indexEnd = buckets.indexStart;
+            buckets.indexBase = buckets.indexStart;
+        }
+        else if (index < buckets.indexStart &&
+            buckets.indexEnd - index >= this._maxSize) {
+            rescalingNeeded = true;
+            low = index;
+            high = buckets.indexEnd;
+        }
+        else if (index > buckets.indexEnd &&
+            index - buckets.indexStart >= this._maxSize) {
+            rescalingNeeded = true;
+            low = buckets.indexStart;
+            high = index;
+        }
+        // rescale and compute index at new scale
+        if (rescalingNeeded) {
+            const change = this._changeScale(high, low);
+            this._downscale(change);
+            index = this._mapping.mapToIndex(value);
+        }
+        this._incrementIndexBy(buckets, index, increment);
+    }
+    /**
+     * _incrementIndexBy increments the count of the bucket specified by `index`.
+     * If the index is outside of the range [buckets.indexStart, buckets.indexEnd]
+     * the boundaries of the backing array will be adjusted and more buckets will
+     * be added if needed.
+     */
+    _incrementIndexBy(buckets, index, increment) {
+        if (increment === 0) {
+            // nothing to do for a zero increment, can happen during a merge operation
+            return;
+        }
+        if (buckets.length === 0) {
+            buckets.indexStart = buckets.indexEnd = buckets.indexBase = index;
+        }
+        if (index < buckets.indexStart) {
+            const span = buckets.indexEnd - index;
+            if (span >= buckets.backing.length) {
+                this._grow(buckets, span + 1);
+            }
+            buckets.indexStart = index;
+        }
+        else if (index > buckets.indexEnd) {
+            const span = index - buckets.indexStart;
+            if (span >= buckets.backing.length) {
+                this._grow(buckets, span + 1);
+            }
+            buckets.indexEnd = index;
+        }
+        let bucketIndex = index - buckets.indexBase;
+        if (bucketIndex < 0) {
+            bucketIndex += buckets.backing.length;
+        }
+        buckets.incrementBucket(bucketIndex, increment);
+    }
+    /**
+     * grow resizes the backing array by doubling in size up to maxSize.
+     * This extends the array with a bunch of zeros and copies the
+     * existing counts to the same position.
+     */
+    _grow(buckets, needed) {
+        const size = buckets.backing.length;
+        const bias = buckets.indexBase - buckets.indexStart;
+        const oldPositiveLimit = size - bias;
+        let newSize = (0, util_1.nextGreaterSquare)(needed);
+        if (newSize > this._maxSize) {
+            newSize = this._maxSize;
+        }
+        const newPositiveLimit = newSize - bias;
+        buckets.backing.growTo(newSize, oldPositiveLimit, newPositiveLimit);
+    }
+    /**
+     * _changeScale computes how much downscaling is needed by shifting the
+     * high and low values until they are separated by no more than size.
+     */
+    _changeScale(high, low) {
+        let change = 0;
+        while (high - low >= this._maxSize) {
+            high >>= 1;
+            low >>= 1;
+            change++;
+        }
+        return change;
+    }
+    /**
+     * _downscale subtracts `change` from the current mapping scale.
+     */
+    _downscale(change) {
+        if (change === 0) {
+            return;
+        }
+        if (change < 0) {
+            // Note: this should be impossible. If we get here it's because
+            // there is a bug in the implementation.
+            throw new Error(`impossible change of scale: ${this.scale}`);
+        }
+        const newScale = this._mapping.scale - change;
+        this._positive.downscale(change);
+        this._negative.downscale(change);
+        this._mapping = (0, getMapping_1.getMapping)(newScale);
+    }
+    /**
+     * _minScale is used by diff and merge to compute an ideal combined scale
+     */
+    _minScale(other) {
+        const minScale = Math.min(this.scale, other.scale);
+        const highLowPos = HighLow.combine(this._highLowAtScale(this.positive, this.scale, minScale), this._highLowAtScale(other.positive, other.scale, minScale));
+        const highLowNeg = HighLow.combine(this._highLowAtScale(this.negative, this.scale, minScale), this._highLowAtScale(other.negative, other.scale, minScale));
+        return Math.min(minScale - this._changeScale(highLowPos.high, highLowPos.low), minScale - this._changeScale(highLowNeg.high, highLowNeg.low));
+    }
+    /**
+     * _highLowAtScale is used by diff and merge to compute an ideal combined scale.
+     */
+    _highLowAtScale(buckets, currentScale, newScale) {
+        if (buckets.length === 0) {
+            return new HighLow(0, -1);
+        }
+        const shift = currentScale - newScale;
+        return new HighLow(buckets.indexStart >> shift, buckets.indexEnd >> shift);
+    }
+    /**
+     * _mergeBuckets translates index values from another histogram and
+     * adds the values into the corresponding buckets of this histogram.
+     */
+    _mergeBuckets(ours, other, theirs, scale) {
+        const theirOffset = theirs.offset;
+        const theirChange = other.scale - scale;
+        for (let i = 0; i < theirs.length; i++) {
+            this._incrementIndexBy(ours, (theirOffset + i) >> theirChange, theirs.at(i));
+        }
+    }
+    /**
+     * _diffBuckets translates index values from another histogram and
+     * subtracts the values in the corresponding buckets of this histogram.
+     */
+    _diffBuckets(ours, other, theirs, scale) {
+        const theirOffset = theirs.offset;
+        const theirChange = other.scale - scale;
+        for (let i = 0; i < theirs.length; i++) {
+            const ourIndex = (theirOffset + i) >> theirChange;
+            let bucketIndex = ourIndex - ours.indexBase;
+            if (bucketIndex < 0) {
+                bucketIndex += ours.backing.length;
+            }
+            ours.decrementBucket(bucketIndex, theirs.at(i));
+        }
+        ours.trim();
+    }
+}
+exports.ExponentialHistogramAccumulation = ExponentialHistogramAccumulation;
+/**
+ * Aggregator for ExponentialHistogramAccumulations
+ */
+class ExponentialHistogramAggregator {
+    kind = types_1.AggregatorKind.EXPONENTIAL_HISTOGRAM;
+    _maxSize;
+    _recordMinMax;
+    /**
+     * @param _maxSize Maximum number of buckets for each of the positive
+     *    and negative ranges, exclusive of the zero-bucket.
+     * @param _recordMinMax If set to true, min and max will be recorded.
+     *    Otherwise, min and max will not be recorded.
+     */
+    constructor(maxSize, recordMinMax) {
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+    }
+    createAccumulation(startTime) {
+        return new ExponentialHistogramAccumulation(startTime, this._maxSize, this._recordMinMax);
+    }
+    /**
+     * Return the result of the merge of two exponential histogram accumulations.
+     */
+    merge(previous, delta) {
+        const result = delta.clone();
+        result.merge(previous);
+        return result;
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const result = current.clone();
+        result.diff(previous);
+        return result;
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.EXPONENTIAL_HISTOGRAM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                const pointValue = accumulation.toPointValue();
+                // determine if instrument allows negative values.
+                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: {
+                        min: pointValue.hasMinMax ? pointValue.min : undefined,
+                        max: pointValue.hasMinMax ? pointValue.max : undefined,
+                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
+                        positive: {
+                            offset: pointValue.positive.offset,
+                            bucketCounts: pointValue.positive.bucketCounts,
+                        },
+                        negative: {
+                            offset: pointValue.negative.offset,
+                            bucketCounts: pointValue.negative.bucketCounts,
+                        },
+                        count: pointValue.count,
+                        scale: pointValue.scale,
+                        zeroCount: pointValue.zeroCount,
+                    },
+                };
+            }),
+        };
+    }
+}
+exports.ExponentialHistogramAggregator = ExponentialHistogramAggregator;
+//# sourceMappingURL=ExponentialHistogram.js.map
+
+/***/ }),
+
+/***/ 93287:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.HistogramAggregator = exports.HistogramAccumulation = void 0;
+const types_1 = __nccwpck_require__(8216);
+const MetricData_1 = __nccwpck_require__(48724);
+const utils_1 = __nccwpck_require__(20358);
+function createNewEmptyCheckpoint(boundaries) {
+    const counts = boundaries.map(() => 0);
+    counts.push(0);
+    return {
+        buckets: {
+            boundaries,
+            counts,
+        },
+        sum: 0,
+        count: 0,
+        hasMinMax: false,
+        min: Infinity,
+        max: -Infinity,
+    };
+}
+class HistogramAccumulation {
+    startTime;
+    _boundaries;
+    _recordMinMax;
+    _current;
+    constructor(startTime, boundaries, recordMinMax = true, current = createNewEmptyCheckpoint(boundaries)) {
+        this.startTime = startTime;
+        this._boundaries = boundaries;
+        this._recordMinMax = recordMinMax;
+        this._current = current;
+    }
+    record(value) {
+        // NaN does not fall into any bucket, is not zero and should not be counted,
+        // NaN is never greater than max nor less than min, therefore return as there's nothing for us to do.
+        if (Number.isNaN(value)) {
+            return;
+        }
+        this._current.count += 1;
+        this._current.sum += value;
+        if (this._recordMinMax) {
+            this._current.min = Math.min(value, this._current.min);
+            this._current.max = Math.max(value, this._current.max);
+            this._current.hasMinMax = true;
+        }
+        const idx = (0, utils_1.binarySearchUB)(this._boundaries, value);
+        this._current.buckets.counts[idx] += 1;
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.HistogramAccumulation = HistogramAccumulation;
+/**
+ * Basic aggregator which observes events and counts them in pre-defined buckets
+ * and provides the total sum and count of all observations.
+ */
+class HistogramAggregator {
+    kind = types_1.AggregatorKind.HISTOGRAM;
+    _boundaries;
+    _recordMinMax;
+    /**
+     * @param _boundaries sorted upper bounds of recorded values.
+     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+     */
+    constructor(boundaries, recordMinMax) {
+        this._boundaries = boundaries;
+        this._recordMinMax = recordMinMax;
+    }
+    createAccumulation(startTime) {
+        return new HistogramAccumulation(startTime, this._boundaries, this._recordMinMax);
+    }
+    /**
+     * Return the result of the merge of two histogram accumulations. As long as one Aggregator
+     * instance produces all Accumulations with constant boundaries we don't need to worry about
+     * merging accumulations with different boundaries.
+     */
+    merge(previous, delta) {
+        const previousValue = previous.toPointValue();
+        const deltaValue = delta.toPointValue();
+        const previousCounts = previousValue.buckets.counts;
+        const deltaCounts = deltaValue.buckets.counts;
+        const mergedCounts = new Array(previousCounts.length);
+        for (let idx = 0; idx < previousCounts.length; idx++) {
+            mergedCounts[idx] = previousCounts[idx] + deltaCounts[idx];
+        }
+        let min = Infinity;
+        let max = -Infinity;
+        if (this._recordMinMax) {
+            if (previousValue.hasMinMax && deltaValue.hasMinMax) {
+                min = Math.min(previousValue.min, deltaValue.min);
+                max = Math.max(previousValue.max, deltaValue.max);
+            }
+            else if (previousValue.hasMinMax) {
+                min = previousValue.min;
+                max = previousValue.max;
+            }
+            else if (deltaValue.hasMinMax) {
+                min = deltaValue.min;
+                max = deltaValue.max;
+            }
+        }
+        return new HistogramAccumulation(previous.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+            buckets: {
+                boundaries: previousValue.buckets.boundaries,
+                counts: mergedCounts,
+            },
+            count: previousValue.count + deltaValue.count,
+            sum: previousValue.sum + deltaValue.sum,
+            hasMinMax: this._recordMinMax &&
+                (previousValue.hasMinMax || deltaValue.hasMinMax),
+            min: min,
+            max: max,
+        });
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const previousValue = previous.toPointValue();
+        const currentValue = current.toPointValue();
+        const previousCounts = previousValue.buckets.counts;
+        const currentCounts = currentValue.buckets.counts;
+        const diffedCounts = new Array(previousCounts.length);
+        for (let idx = 0; idx < previousCounts.length; idx++) {
+            diffedCounts[idx] = currentCounts[idx] - previousCounts[idx];
+        }
+        return new HistogramAccumulation(current.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+            buckets: {
+                boundaries: previousValue.buckets.boundaries,
+                counts: diffedCounts,
+            },
+            count: currentValue.count - previousValue.count,
+            sum: currentValue.sum - previousValue.sum,
+            hasMinMax: false,
+            min: Infinity,
+            max: -Infinity,
+        });
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.HISTOGRAM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                const pointValue = accumulation.toPointValue();
+                // determine if instrument allows negative values.
+                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
+                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: {
+                        min: pointValue.hasMinMax ? pointValue.min : undefined,
+                        max: pointValue.hasMinMax ? pointValue.max : undefined,
+                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
+                        buckets: pointValue.buckets,
+                        count: pointValue.count,
+                    },
+                };
+            }),
+        };
+    }
+}
+exports.HistogramAggregator = HistogramAggregator;
+//# sourceMappingURL=Histogram.js.map
+
+/***/ }),
+
+/***/ 13380:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.LastValueAggregator = exports.LastValueAccumulation = void 0;
+const types_1 = __nccwpck_require__(8216);
+const core_1 = __nccwpck_require__(24637);
+const MetricData_1 = __nccwpck_require__(48724);
+class LastValueAccumulation {
+    startTime;
+    _current;
+    sampleTime;
+    constructor(startTime, current = 0, sampleTime = [0, 0]) {
+        this.startTime = startTime;
+        this._current = current;
+        this.sampleTime = sampleTime;
+    }
+    record(value) {
+        this._current = value;
+        this.sampleTime = (0, core_1.millisToHrTime)(Date.now());
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.LastValueAccumulation = LastValueAccumulation;
+/** Basic aggregator which calculates a LastValue from individual measurements. */
+class LastValueAggregator {
+    kind = types_1.AggregatorKind.LAST_VALUE;
+    createAccumulation(startTime) {
+        return new LastValueAccumulation(startTime);
+    }
+    /**
+     * Returns the result of the merge of the given accumulations.
+     *
+     * Return the newly captured (delta) accumulation for LastValueAggregator.
+     */
+    merge(previous, delta) {
+        // nanoseconds may lose precisions.
+        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(delta.sampleTime) >=
+            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
+            ? delta
+            : previous;
+        return new LastValueAccumulation(previous.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     *
+     * A delta aggregation is not meaningful to LastValueAggregator, just return
+     * the newly captured (delta) accumulation for LastValueAggregator.
+     */
+    diff(previous, current) {
+        // nanoseconds may lose precisions.
+        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(current.sampleTime) >=
+            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
+            ? current
+            : previous;
+        return new LastValueAccumulation(current.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.GAUGE,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: accumulation.toPointValue(),
+                };
+            }),
+        };
+    }
+}
+exports.LastValueAggregator = LastValueAggregator;
+//# sourceMappingURL=LastValue.js.map
+
+/***/ }),
+
+/***/ 4110:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SumAggregator = exports.SumAccumulation = void 0;
+const types_1 = __nccwpck_require__(8216);
+const MetricData_1 = __nccwpck_require__(48724);
+class SumAccumulation {
+    startTime;
+    monotonic;
+    _current;
+    reset;
+    constructor(startTime, monotonic, current = 0, reset = false) {
+        this.startTime = startTime;
+        this.monotonic = monotonic;
+        this._current = current;
+        this.reset = reset;
+    }
+    record(value) {
+        if (this.monotonic && value < 0) {
+            return;
+        }
+        this._current += value;
+    }
+    setStartTime(startTime) {
+        this.startTime = startTime;
+    }
+    toPointValue() {
+        return this._current;
+    }
+}
+exports.SumAccumulation = SumAccumulation;
+/** Basic aggregator which calculates a Sum from individual measurements. */
+class SumAggregator {
+    kind = types_1.AggregatorKind.SUM;
+    monotonic;
+    constructor(monotonic) {
+        this.monotonic = monotonic;
+    }
+    createAccumulation(startTime) {
+        return new SumAccumulation(startTime, this.monotonic);
+    }
+    /**
+     * Returns the result of the merge of the given accumulations.
+     */
+    merge(previous, delta) {
+        const prevPv = previous.toPointValue();
+        const deltaPv = delta.toPointValue();
+        if (delta.reset) {
+            return new SumAccumulation(delta.startTime, this.monotonic, deltaPv, delta.reset);
+        }
+        return new SumAccumulation(previous.startTime, this.monotonic, prevPv + deltaPv);
+    }
+    /**
+     * Returns a new DELTA aggregation by comparing two cumulative measurements.
+     */
+    diff(previous, current) {
+        const prevPv = previous.toPointValue();
+        const currPv = current.toPointValue();
+        /**
+         * If the SumAggregator is a monotonic one and the previous point value is
+         * greater than the current one, a reset is deemed to be happened.
+         * Return the current point value to prevent the value from been reset.
+         */
+        if (this.monotonic && prevPv > currPv) {
+            return new SumAccumulation(current.startTime, this.monotonic, currPv, true);
+        }
+        return new SumAccumulation(current.startTime, this.monotonic, currPv - prevPv);
+    }
+    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+        return {
+            descriptor,
+            aggregationTemporality,
+            dataPointType: MetricData_1.DataPointType.SUM,
+            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+                return {
+                    attributes,
+                    startTime: accumulation.startTime,
+                    endTime,
+                    value: accumulation.toPointValue(),
+                };
+            }),
+            isMonotonic: this.monotonic,
+        };
+    }
+}
+exports.SumAggregator = SumAggregator;
+//# sourceMappingURL=Sum.js.map
+
+/***/ }),
+
+/***/ 33681:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.Buckets = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+class Buckets {
+    backing;
+    indexBase;
+    indexStart;
+    indexEnd;
+    /**
+     * The term index refers to the number of the exponential histogram bucket
+     * used to determine its boundaries. The lower boundary of a bucket is
+     * determined by base ** index and the upper boundary of a bucket is
+     * determined by base ** (index + 1). index values are signed to account
+     * for values less than or equal to 1.
+     *
+     * indexBase is the index of the 0th position in the
+     * backing array, i.e., backing[0] is the count
+     * in the bucket with index `indexBase`.
+     *
+     * indexStart is the smallest index value represented
+     * in the backing array.
+     *
+     * indexEnd is the largest index value represented in
+     * the backing array.
+     */
+    constructor(backing = new BucketsBacking(), indexBase = 0, indexStart = 0, indexEnd = 0) {
+        this.backing = backing;
+        this.indexBase = indexBase;
+        this.indexStart = indexStart;
+        this.indexEnd = indexEnd;
+    }
+    /**
+     * Offset is the bucket index of the smallest entry in the counts array
+     * @returns {number}
+     */
+    get offset() {
+        return this.indexStart;
+    }
+    /**
+     * Buckets is a view into the backing array.
+     * @returns {number}
+     */
+    get length() {
+        if (this.backing.length === 0) {
+            return 0;
+        }
+        if (this.indexEnd === this.indexStart && this.at(0) === 0) {
+            return 0;
+        }
+        return this.indexEnd - this.indexStart + 1;
+    }
+    /**
+     * An array of counts, where count[i] carries the count
+     * of the bucket at index (offset+i).  count[i] is the count of
+     * values greater than base^(offset+i) and less than or equal to
+     * base^(offset+i+1).
+     * @returns {number} The logical counts based on the backing array
+     */
+    counts() {
+        return Array.from({ length: this.length }, (_, i) => this.at(i));
+    }
+    /**
+     * At returns the count of the bucket at a position in the logical
+     * array of counts.
+     * @param position
+     * @returns {number}
+     */
+    at(position) {
+        const bias = this.indexBase - this.indexStart;
+        if (position < bias) {
+            position += this.backing.length;
+        }
+        position -= bias;
+        return this.backing.countAt(position);
+    }
+    /**
+     * incrementBucket increments the backing array index by `increment`
+     * @param bucketIndex
+     * @param increment
+     */
+    incrementBucket(bucketIndex, increment) {
+        this.backing.increment(bucketIndex, increment);
+    }
+    /**
+     * decrementBucket decrements the backing array index by `decrement`
+     * if decrement is greater than the current value, it's set to 0.
+     * @param bucketIndex
+     * @param decrement
+     */
+    decrementBucket(bucketIndex, decrement) {
+        this.backing.decrement(bucketIndex, decrement);
+    }
+    /**
+     * trim removes leading and / or trailing zero buckets (which can occur
+     * after diffing two histos) and rotates the backing array so that the
+     * smallest non-zero index is in the 0th position of the backing array
+     */
+    trim() {
+        for (let i = 0; i < this.length; i++) {
+            if (this.at(i) !== 0) {
+                this.indexStart += i;
+                break;
+            }
+            else if (i === this.length - 1) {
+                //the entire array is zeroed out
+                this.indexStart = this.indexEnd = this.indexBase = 0;
+                return;
+            }
+        }
+        for (let i = this.length - 1; i >= 0; i--) {
+            if (this.at(i) !== 0) {
+                this.indexEnd -= this.length - i - 1;
+                break;
+            }
+        }
+        this._rotate();
+    }
+    /**
+     * downscale first rotates, then collapses 2**`by`-to-1 buckets.
+     * @param by
+     */
+    downscale(by) {
+        this._rotate();
+        const size = 1 + this.indexEnd - this.indexStart;
+        const each = 1 << by;
+        let inpos = 0;
+        let outpos = 0;
+        for (let pos = this.indexStart; pos <= this.indexEnd;) {
+            let mod = pos % each;
+            if (mod < 0) {
+                mod += each;
+            }
+            for (let i = mod; i < each && inpos < size; i++) {
+                this._relocateBucket(outpos, inpos);
+                inpos++;
+                pos++;
+            }
+            outpos++;
+        }
+        this.indexStart >>= by;
+        this.indexEnd >>= by;
+        this.indexBase = this.indexStart;
+    }
+    /**
+     * Clone returns a deep copy of Buckets
+     * @returns {Buckets}
+     */
+    clone() {
+        return new Buckets(this.backing.clone(), this.indexBase, this.indexStart, this.indexEnd);
+    }
+    /**
+     * _rotate shifts the backing array contents so that indexStart ==
+     * indexBase to simplify the downscale logic.
+     */
+    _rotate() {
+        const bias = this.indexBase - this.indexStart;
+        if (bias === 0) {
+            return;
+        }
+        else if (bias > 0) {
+            this.backing.reverse(0, this.backing.length);
+            this.backing.reverse(0, bias);
+            this.backing.reverse(bias, this.backing.length);
+        }
+        else {
+            // negative bias, this can happen when diffing two histograms
+            this.backing.reverse(0, this.backing.length);
+            this.backing.reverse(0, this.backing.length + bias);
+        }
+        this.indexBase = this.indexStart;
+    }
+    /**
+     * _relocateBucket adds the count in counts[src] to counts[dest] and
+     * resets count[src] to zero.
+     */
+    _relocateBucket(dest, src) {
+        if (dest === src) {
+            return;
+        }
+        this.incrementBucket(dest, this.backing.emptyBucket(src));
+    }
+}
+exports.Buckets = Buckets;
+/**
+ * BucketsBacking holds the raw buckets and some utility methods to
+ * manage them.
+ */
+class BucketsBacking {
+    _counts;
+    constructor(counts = [0]) {
+        this._counts = counts;
+    }
+    /**
+     * length returns the physical size of the backing array, which
+     * is >= buckets.length()
+     */
+    get length() {
+        return this._counts.length;
+    }
+    /**
+     * countAt returns the count in a specific bucket
+     */
+    countAt(pos) {
+        return this._counts[pos];
+    }
+    /**
+     * growTo grows a backing array and copies old entries
+     * into their correct new positions.
+     */
+    growTo(newSize, oldPositiveLimit, newPositiveLimit) {
+        const tmp = new Array(newSize).fill(0);
+        tmp.splice(newPositiveLimit, this._counts.length - oldPositiveLimit, ...this._counts.slice(oldPositiveLimit));
+        tmp.splice(0, oldPositiveLimit, ...this._counts.slice(0, oldPositiveLimit));
+        this._counts = tmp;
+    }
+    /**
+     * reverse the items in the backing array in the range [from, limit).
+     */
+    reverse(from, limit) {
+        const num = Math.floor((from + limit) / 2) - from;
+        for (let i = 0; i < num; i++) {
+            const tmp = this._counts[from + i];
+            this._counts[from + i] = this._counts[limit - i - 1];
+            this._counts[limit - i - 1] = tmp;
+        }
+    }
+    /**
+     * emptyBucket empties the count from a bucket, for
+     * moving into another.
+     */
+    emptyBucket(src) {
+        const tmp = this._counts[src];
+        this._counts[src] = 0;
+        return tmp;
+    }
+    /**
+     * increments a bucket by `increment`
+     */
+    increment(bucketIndex, increment) {
+        this._counts[bucketIndex] += increment;
+    }
+    /**
+     * decrements a bucket by `decrement`
+     */
+    decrement(bucketIndex, decrement) {
+        if (this._counts[bucketIndex] >= decrement) {
+            this._counts[bucketIndex] -= decrement;
+        }
+        else {
+            // this should not happen, but we're being defensive against
+            // negative counts.
+            this._counts[bucketIndex] = 0;
+        }
+    }
+    /**
+     * clone returns a deep copy of BucketsBacking
+     */
+    clone() {
+        return new BucketsBacking([...this._counts]);
+    }
+}
+//# sourceMappingURL=Buckets.js.map
+
+/***/ }),
+
+/***/ 46326:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExponentMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ieee754 = __nccwpck_require__(17955);
+const util = __nccwpck_require__(37412);
+const types_1 = __nccwpck_require__(99554);
+/**
+ * ExponentMapping implements exponential mapping functions for
+ * scales <=0. For scales > 0 LogarithmMapping should be used.
+ */
+class ExponentMapping {
+    _shift;
+    constructor(scale) {
+        this._shift = -scale;
+    }
+    /**
+     * Maps positive floating point values to indexes corresponding to scale
+     * @param value
+     * @returns {number} index for provided value at the current scale
+     */
+    mapToIndex(value) {
+        if (value < ieee754.MIN_VALUE) {
+            return this._minNormalLowerBoundaryIndex();
+        }
+        const exp = ieee754.getNormalBase2(value);
+        // An exact power of two sits on a bucket boundary; correct by -1 so it
+        // falls into the lower bucket.
+        const correction = ieee754.isPowerOfTwo(value) ? -1 : 0;
+        return (exp + correction) >> this._shift;
+    }
+    /**
+     * Returns the lower bucket boundary for the given index for scale
+     *
+     * @param index
+     * @returns {number}
+     */
+    lowerBoundary(index) {
+        const minIndex = this._minNormalLowerBoundaryIndex();
+        if (index < minIndex) {
+            throw new types_1.MappingError(`underflow: ${index} is < minimum lower boundary: ${minIndex}`);
+        }
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index > maxIndex) {
+            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+        }
+        return util.ldexp(1, index << this._shift);
+    }
+    /**
+     * The scale used by this mapping
+     * @returns {number}
+     */
+    get scale() {
+        if (this._shift === 0) {
+            return 0;
+        }
+        return -this._shift;
+    }
+    _minNormalLowerBoundaryIndex() {
+        let index = ieee754.MIN_NORMAL_EXPONENT >> this._shift;
+        if (this._shift < 2) {
+            index--;
+        }
+        return index;
+    }
+    _maxNormalLowerBoundaryIndex() {
+        return ieee754.MAX_NORMAL_EXPONENT >> this._shift;
+    }
+}
+exports.ExponentMapping = ExponentMapping;
+//# sourceMappingURL=ExponentMapping.js.map
+
+/***/ }),
+
+/***/ 94860:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.LogarithmMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ieee754 = __nccwpck_require__(17955);
+const util = __nccwpck_require__(37412);
+const types_1 = __nccwpck_require__(99554);
+/**
+ * LogarithmMapping implements exponential mapping functions for scale > 0.
+ * For scales <= 0 the exponent mapping should be used.
+ */
+class LogarithmMapping {
+    _scale;
+    _scaleFactor;
+    _inverseFactor;
+    constructor(scale) {
+        this._scale = scale;
+        this._scaleFactor = util.ldexp(Math.LOG2E, scale);
+        this._inverseFactor = util.ldexp(Math.LN2, -scale);
+    }
+    /**
+     * Maps positive floating point values to indexes corresponding to scale
+     * @param value
+     * @returns {number} index for provided value at the current scale
+     */
+    mapToIndex(value) {
+        if (value <= ieee754.MIN_VALUE) {
+            return this._minNormalLowerBoundaryIndex() - 1;
+        }
+        // exact power of two special case
+        if (ieee754.isPowerOfTwo(value)) {
+            const exp = ieee754.getNormalBase2(value);
+            return (exp << this._scale) - 1;
+        }
+        // non-power of two cases. use Math.floor to round the scaled logarithm
+        const index = Math.floor(Math.log(value) * this._scaleFactor);
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index >= maxIndex) {
+            return maxIndex;
+        }
+        return index;
+    }
+    /**
+     * Returns the lower bucket boundary for the given index for scale
+     *
+     * @param index
+     * @returns {number}
+     */
+    lowerBoundary(index) {
+        const maxIndex = this._maxNormalLowerBoundaryIndex();
+        if (index >= maxIndex) {
+            if (index === maxIndex) {
+                return 2 * Math.exp((index - (1 << this._scale)) / this._scaleFactor);
+            }
+            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+        }
+        const minIndex = this._minNormalLowerBoundaryIndex();
+        if (index <= minIndex) {
+            if (index === minIndex) {
+                return ieee754.MIN_VALUE;
+            }
+            else if (index === minIndex - 1) {
+                return Math.exp((index + (1 << this._scale)) / this._scaleFactor) / 2;
+            }
+            throw new types_1.MappingError(`overflow: ${index} is < minimum lower boundary: ${minIndex}`);
+        }
+        return Math.exp(index * this._inverseFactor);
+    }
+    /**
+     * The scale used by this mapping
+     * @returns {number}
+     */
+    get scale() {
+        return this._scale;
+    }
+    _minNormalLowerBoundaryIndex() {
+        return ieee754.MIN_NORMAL_EXPONENT << this._scale;
+    }
+    _maxNormalLowerBoundaryIndex() {
+        return ((ieee754.MAX_NORMAL_EXPONENT + 1) << this._scale) - 1;
+    }
+}
+exports.LogarithmMapping = LogarithmMapping;
+//# sourceMappingURL=LogarithmMapping.js.map
+
+/***/ }),
+
+/***/ 19773:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getMapping = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const ExponentMapping_1 = __nccwpck_require__(46326);
+const LogarithmMapping_1 = __nccwpck_require__(94860);
+const types_1 = __nccwpck_require__(99554);
+const MIN_SCALE = -10;
+const MAX_SCALE = 20;
+const PREBUILT_MAPPINGS = Array.from({ length: 31 }, (_, i) => {
+    if (i > 10) {
+        return new LogarithmMapping_1.LogarithmMapping(i - 10);
+    }
+    return new ExponentMapping_1.ExponentMapping(i - 10);
+});
+/**
+ * getMapping returns an appropriate mapping for the given scale. For scales -10
+ * to 0 the underlying type will be ExponentMapping. For scales 1 to 20 the
+ * underlying type will be LogarithmMapping.
+ * @param scale a number in the range [-10, 20]
+ * @returns {Mapping}
+ */
+function getMapping(scale) {
+    if (scale > MAX_SCALE || scale < MIN_SCALE) {
+        throw new types_1.MappingError(`expected scale >= ${MIN_SCALE} && <= ${MAX_SCALE}, got: ${scale}`);
+    }
+    // mappings are offset by 10. scale -10 is at position 0 and scale 20 is at 30
+    return PREBUILT_MAPPINGS[scale + 10];
+}
+exports.getMapping = getMapping;
+//# sourceMappingURL=getMapping.js.map
+
+/***/ }),
+
+/***/ 17955:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isPowerOfTwo = exports.getNormalBase2 = exports.MIN_VALUE = exports.MAX_NORMAL_EXPONENT = exports.MIN_NORMAL_EXPONENT = void 0;
+/**
+ * The functions and constants in this file allow us to interact
+ * with the internal representation of an IEEE 64-bit floating point
+ * number. We need to work with all 64-bits, thus, care needs to be
+ * taken when working with Javascript's bitwise operators (<<, >>, &,
+ * |, etc) as they truncate operands to 32-bits. In order to work around
+ * this we work with the 64-bits as two 32-bit halves and perform bitwise
+ * operations on each half independently.
+ */
+/**
+ * EXPONENT_MASK is set to 1 for the hi 32-bits of an IEEE 754
+ * floating point exponent: 0x7ff00000.
+ */
+const EXPONENT_MASK = 0x7ff00000;
+/**
+ * SIGNIFICAND_MASK is the mask for the significand portion of the hi 32-bits
+ * of an IEEE 754 double-precision floating-point value: 0xfffff
+ */
+const SIGNIFICAND_MASK = 0xfffff;
+/**
+ * EXPONENT_BIAS is the exponent bias specified for encoding
+ * the IEEE 754 double-precision floating point exponent: 1023
+ */
+const EXPONENT_BIAS = 1023;
+/**
+ * MIN_NORMAL_EXPONENT is the minimum exponent of a normalized
+ * floating point: -1022.
+ */
+exports.MIN_NORMAL_EXPONENT = -EXPONENT_BIAS + 1;
+/**
+ * MAX_NORMAL_EXPONENT is the maximum exponent of a normalized
+ * floating point: 1023.
+ */
+exports.MAX_NORMAL_EXPONENT = EXPONENT_BIAS;
+/**
+ * MIN_VALUE is the smallest normal number
+ */
+exports.MIN_VALUE = Math.pow(2, -1022);
+// A single DataView, allocated once and reused. Sharing the buffer is safe
+// because every read below is synchronous.
+const dv = new DataView(new ArrayBuffer(8));
+/**
+ * floatBits writes value into the shared buffer and returns its two 32-bit
+ * halves.
+ * @param {number} value - the floating point number to read
+ * @returns {{hi: number, lo: number}} the high and low 32-bit halves
+ */
+function floatBits(value) {
+    dv.setFloat64(0, value);
+    return { hi: dv.getUint32(0), lo: dv.getUint32(4) };
+}
+/**
+ * getNormalBase2 extracts the normalized base-2 fractional exponent.
+ * This returns k for the equation f x 2**k where f is
+ * in the range [1, 2).  Note that this function is not called for
+ * subnormal numbers.
+ * @param {number} value - the value to determine normalized base-2 fractional
+ *    exponent for
+ * @returns {number} the normalized base-2 exponent
+ */
+function getNormalBase2(value) {
+    const { hi } = floatBits(value);
+    return ((hi & EXPONENT_MASK) >> 20) - EXPONENT_BIAS;
+}
+exports.getNormalBase2 = getNormalBase2;
+/**
+ * isPowerOfTwo reports whether value is an exact power of two, e.g. its 52-bit
+ * significand is all zeros. Only valid for positive, finite values.
+ * @param {number} value - the floating point number to test
+ * @returns {boolean} true if value is an exact power of two
+ */
+function isPowerOfTwo(value) {
+    const { hi, lo } = floatBits(value);
+    return (hi & SIGNIFICAND_MASK) === 0 && lo === 0;
+}
+exports.isPowerOfTwo = isPowerOfTwo;
+//# sourceMappingURL=ieee754.js.map
+
+/***/ }),
+
+/***/ 99554:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MappingError = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+class MappingError extends Error {
+}
+exports.MappingError = MappingError;
+//# sourceMappingURL=types.js.map
+
+/***/ }),
+
+/***/ 37412:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.nextGreaterSquare = exports.ldexp = void 0;
+/**
+ * Note: other languages provide this as a built in function. This is
+ * a naive, but functionally correct implementation. This is used sparingly,
+ * when creating a new mapping in a running application.
+ *
+ * ldexp returns frac × 2**exp. With the following special cases:
+ *   ldexp(±0, exp) = ±0
+ *   ldexp(±Inf, exp) = ±Inf
+ *   ldexp(NaN, exp) = NaN
+ * @param frac
+ * @param exp
+ * @returns {number}
+ */
+function ldexp(frac, exp) {
+    if (frac === 0 ||
+        frac === Number.POSITIVE_INFINITY ||
+        frac === Number.NEGATIVE_INFINITY ||
+        Number.isNaN(frac)) {
+        return frac;
+    }
+    return frac * Math.pow(2, exp);
+}
+exports.ldexp = ldexp;
+/**
+ * Computes the next power of two that is greater than or equal to v.
+ * This implementation more efficient than, but functionally equivalent
+ * to Math.pow(2, Math.ceil(Math.log(x)/Math.log(2))).
+ * @param v
+ * @returns {number}
+ */
+function nextGreaterSquare(v) {
+    // The following expression computes the least power-of-two
+    // that is >= v.  There are a number of tricky ways to
+    // do this, see https://stackoverflow.com/questions/466204/rounding-up-to-next-power-of-2
+    v--;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+    v++;
+    return v;
+}
+exports.nextGreaterSquare = nextGreaterSquare;
+//# sourceMappingURL=util.js.map
+
+/***/ }),
+
+/***/ 31753:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SumAggregator = exports.SumAccumulation = exports.LastValueAggregator = exports.LastValueAccumulation = exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = exports.HistogramAggregator = exports.HistogramAccumulation = exports.DropAggregator = void 0;
+var Drop_1 = __nccwpck_require__(68108);
+Object.defineProperty(exports, "DropAggregator", ({ enumerable: true, get: function () { return Drop_1.DropAggregator; } }));
+var Histogram_1 = __nccwpck_require__(93287);
+Object.defineProperty(exports, "HistogramAccumulation", ({ enumerable: true, get: function () { return Histogram_1.HistogramAccumulation; } }));
+Object.defineProperty(exports, "HistogramAggregator", ({ enumerable: true, get: function () { return Histogram_1.HistogramAggregator; } }));
+var ExponentialHistogram_1 = __nccwpck_require__(28782);
+Object.defineProperty(exports, "ExponentialHistogramAccumulation", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAccumulation; } }));
+Object.defineProperty(exports, "ExponentialHistogramAggregator", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAggregator; } }));
+var LastValue_1 = __nccwpck_require__(13380);
+Object.defineProperty(exports, "LastValueAccumulation", ({ enumerable: true, get: function () { return LastValue_1.LastValueAccumulation; } }));
+Object.defineProperty(exports, "LastValueAggregator", ({ enumerable: true, get: function () { return LastValue_1.LastValueAggregator; } }));
+var Sum_1 = __nccwpck_require__(4110);
+Object.defineProperty(exports, "SumAccumulation", ({ enumerable: true, get: function () { return Sum_1.SumAccumulation; } }));
+Object.defineProperty(exports, "SumAggregator", ({ enumerable: true, get: function () { return Sum_1.SumAggregator; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 8216:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AggregatorKind = void 0;
+/** The kind of aggregator. */
+var AggregatorKind;
+(function (AggregatorKind) {
+    AggregatorKind[AggregatorKind["DROP"] = 0] = "DROP";
+    AggregatorKind[AggregatorKind["SUM"] = 1] = "SUM";
+    AggregatorKind[AggregatorKind["LAST_VALUE"] = 2] = "LAST_VALUE";
+    AggregatorKind[AggregatorKind["HISTOGRAM"] = 3] = "HISTOGRAM";
+    AggregatorKind[AggregatorKind["EXPONENTIAL_HISTOGRAM"] = 4] = "EXPONENTIAL_HISTOGRAM";
+})(AggregatorKind || (exports.AggregatorKind = AggregatorKind = {}));
+//# sourceMappingURL=types.js.map
+
+/***/ }),
+
+/***/ 6401:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = exports.DEFAULT_AGGREGATION_SELECTOR = void 0;
+const AggregationTemporality_1 = __nccwpck_require__(29720);
+const AggregationOption_1 = __nccwpck_require__(76586);
+const DEFAULT_AGGREGATION_SELECTOR = _instrumentType => {
+    return {
+        type: AggregationOption_1.AggregationType.DEFAULT,
+    };
+};
+exports.DEFAULT_AGGREGATION_SELECTOR = DEFAULT_AGGREGATION_SELECTOR;
+const DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = _instrumentType => AggregationTemporality_1.AggregationTemporality.CUMULATIVE;
+exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+//# sourceMappingURL=AggregationSelector.js.map
+
+/***/ }),
+
+/***/ 29720:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AggregationTemporality = void 0;
+/**
+ * AggregationTemporality indicates the way additive quantities are expressed.
+ */
+var AggregationTemporality;
+(function (AggregationTemporality) {
+    AggregationTemporality[AggregationTemporality["DELTA"] = 0] = "DELTA";
+    AggregationTemporality[AggregationTemporality["CUMULATIVE"] = 1] = "CUMULATIVE";
+})(AggregationTemporality || (exports.AggregationTemporality = AggregationTemporality = {}));
+//# sourceMappingURL=AggregationTemporality.js.map
+
+/***/ }),
+
+/***/ 22286:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ConsoleMetricExporter = void 0;
+const core_1 = __nccwpck_require__(24637);
+const AggregationSelector_1 = __nccwpck_require__(6401);
+/**
+ * This is an implementation of {@link PushMetricExporter} that prints metrics to the
+ * console. This class can be used for diagnostic purposes.
+ *
+ * NOTE: This {@link PushMetricExporter} is intended for diagnostics use only, output rendered to the console may change at any time.
+ */
+/* eslint-disable no-console */
+class ConsoleMetricExporter {
+    _shutdown = false;
+    _temporalitySelector;
+    constructor(options) {
+        this._temporalitySelector =
+            options?.temporalitySelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+    }
+    export(metrics, resultCallback) {
+        if (this._shutdown) {
+            // If the exporter is shutting down, by spec, we need to return FAILED as export result
+            resultCallback({ code: core_1.ExportResultCode.FAILED });
+            return;
+        }
+        return ConsoleMetricExporter._sendMetrics(metrics, resultCallback);
+    }
+    forceFlush() {
+        return Promise.resolve();
+    }
+    selectAggregationTemporality(_instrumentType) {
+        return this._temporalitySelector(_instrumentType);
+    }
+    shutdown() {
+        this._shutdown = true;
+        return Promise.resolve();
+    }
+    static _sendMetrics(metrics, done) {
+        for (const scopeMetrics of metrics.scopeMetrics) {
+            for (const metric of scopeMetrics.metrics) {
+                console.dir({
+                    descriptor: metric.descriptor,
+                    dataPointType: metric.dataPointType,
+                    dataPoints: metric.dataPoints,
+                }, { depth: null });
+            }
+        }
+        done({ code: core_1.ExportResultCode.SUCCESS });
+    }
+}
+exports.ConsoleMetricExporter = ConsoleMetricExporter;
+//# sourceMappingURL=ConsoleMetricExporter.js.map
+
+/***/ }),
+
+/***/ 98897:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.InMemoryMetricExporter = void 0;
+const core_1 = __nccwpck_require__(24637);
+/**
+ * In-memory Metrics Exporter is a Push Metric Exporter
+ * which accumulates metrics data in the local memory and
+ * allows to inspect it (useful for e.g. unit tests).
+ */
+class InMemoryMetricExporter {
+    _shutdown = false;
+    _aggregationTemporality;
+    _metrics = [];
+    constructor(aggregationTemporality) {
+        this._aggregationTemporality = aggregationTemporality;
+    }
+    /**
+     * @inheritedDoc
+     */
+    export(metrics, resultCallback) {
+        // Avoid storing metrics when exporter is shutdown
+        if (this._shutdown) {
+            setTimeout(() => resultCallback({ code: core_1.ExportResultCode.FAILED }), 0);
+            return;
+        }
+        this._metrics.push(metrics);
+        setTimeout(() => resultCallback({ code: core_1.ExportResultCode.SUCCESS }), 0);
+    }
+    /**
+     * Returns all the collected resource metrics
+     * @returns ResourceMetrics[]
+     */
+    getMetrics() {
+        return this._metrics;
+    }
+    forceFlush() {
+        return Promise.resolve();
+    }
+    reset() {
+        this._metrics = [];
+    }
+    selectAggregationTemporality(_instrumentType) {
+        return this._aggregationTemporality;
+    }
+    shutdown() {
+        this._shutdown = true;
+        return Promise.resolve();
+    }
+}
+exports.InMemoryMetricExporter = InMemoryMetricExporter;
+//# sourceMappingURL=InMemoryMetricExporter.js.map
+
+/***/ }),
+
+/***/ 48724:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DataPointType = exports.InstrumentType = void 0;
+/**
+ * Supported types of metric instruments.
+ */
+var InstrumentType;
+(function (InstrumentType) {
+    InstrumentType["COUNTER"] = "COUNTER";
+    InstrumentType["GAUGE"] = "GAUGE";
+    InstrumentType["HISTOGRAM"] = "HISTOGRAM";
+    InstrumentType["UP_DOWN_COUNTER"] = "UP_DOWN_COUNTER";
+    InstrumentType["OBSERVABLE_COUNTER"] = "OBSERVABLE_COUNTER";
+    InstrumentType["OBSERVABLE_GAUGE"] = "OBSERVABLE_GAUGE";
+    InstrumentType["OBSERVABLE_UP_DOWN_COUNTER"] = "OBSERVABLE_UP_DOWN_COUNTER";
+})(InstrumentType || (exports.InstrumentType = InstrumentType = {}));
+/**
+ * The aggregated point data type.
+ */
+var DataPointType;
+(function (DataPointType) {
+    /**
+     * A histogram data point contains a histogram statistics of collected
+     * values with a list of explicit bucket boundaries and statistics such
+     * as min, max, count, and sum of all collected values.
+     */
+    DataPointType[DataPointType["HISTOGRAM"] = 0] = "HISTOGRAM";
+    /**
+     * An exponential histogram data point contains a histogram statistics of
+     * collected values where bucket boundaries are automatically calculated
+     * using an exponential function, and statistics such as min, max, count,
+     * and sum of all collected values.
+     */
+    DataPointType[DataPointType["EXPONENTIAL_HISTOGRAM"] = 1] = "EXPONENTIAL_HISTOGRAM";
+    /**
+     * A gauge metric data point has only a single numeric value.
+     */
+    DataPointType[DataPointType["GAUGE"] = 2] = "GAUGE";
+    /**
+     * A sum metric data point has a single numeric value and a
+     * monotonicity-indicator.
+     */
+    DataPointType[DataPointType["SUM"] = 3] = "SUM";
+})(DataPointType || (exports.DataPointType = DataPointType = {}));
+//# sourceMappingURL=MetricData.js.map
+
+/***/ }),
+
+/***/ 52207:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.splitMetricData = void 0;
+/**
+ * Splits a ResourceMetrics object into smaller ResourceMetrics objects
+ * such that no batch exceeds maxExportBatchSize data points.
+ * @param resourceMetrics The metrics to split.
+ * @param maxExportBatchSize The maximum number of data points per batch.
+ * @internal
+ */
+function splitMetricData(resourceMetrics, maxExportBatchSize) {
+    if (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0) {
+        throw new Error('maxExportBatchSize must be a positive integer');
+    }
+    const batches = [];
+    let currentBatchPoints = 0;
+    let currentScopeMetrics = [];
+    function flush() {
+        if (currentScopeMetrics.length > 0) {
+            batches.push({
+                resource: resourceMetrics.resource,
+                scopeMetrics: currentScopeMetrics,
+            });
+            currentScopeMetrics = [];
+            currentBatchPoints = 0;
+        }
+    }
+    // Iterate through all scopes in the input metrics
+    for (const scopeMetric of resourceMetrics.scopeMetrics) {
+        let scopeMetricCopy = null;
+        // Iterate through all metrics within the current scope
+        for (const metric of scopeMetric.metrics) {
+            const dataPoints = metric.dataPoints;
+            // If a metric has no data points, add it directly to the current batch
+            if (dataPoints.length === 0) {
+                if (!scopeMetricCopy) {
+                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
+                    currentScopeMetrics.push(scopeMetricCopy);
+                }
+                scopeMetricCopy.metrics.push(metric);
+                continue;
+            }
+            // Chunk the data points of the current metric across batches. We iterate
+            // with an offset instead of repeatedly slicing the remaining tail, which
+            // keeps the overall work linear in the number of data points.
+            let offset = 0;
+            while (offset < dataPoints.length) {
+                const spaceLeft = maxExportBatchSize - currentBatchPoints;
+                const take = Math.min(spaceLeft, dataPoints.length - offset);
+                // Ensure we have a ScopeMetrics object in the current batch
+                if (!scopeMetricCopy) {
+                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
+                    currentScopeMetrics.push(scopeMetricCopy);
+                }
+                // A metric receives exactly one contiguous chunk per batch (after
+                // appending, the batch is either full and flushed, or the metric is
+                // exhausted), so we can slice the data points directly rather than
+                // copying them incrementally.
+                const metricCopy = {
+                    ...metric,
+                    dataPoints: dataPoints.slice(offset, offset + take),
+                };
+                scopeMetricCopy.metrics.push(metricCopy);
+                offset += take;
+                currentBatchPoints += take;
+                // If the current batch is full, flush it and start a new one
+                if (currentBatchPoints === maxExportBatchSize) {
+                    flush();
+                    scopeMetricCopy = null; // Force recreation of scope copy in the next batch
+                }
+            }
+        }
+    }
+    flush();
+    return batches;
+}
+exports.splitMetricData = splitMetricData;
+//# sourceMappingURL=MetricDataSplitter.js.map
+
+/***/ }),
+
+/***/ 36071:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricReader = void 0;
+const api = __nccwpck_require__(63914);
+const utils_1 = __nccwpck_require__(20358);
+const AggregationSelector_1 = __nccwpck_require__(6401);
+const MetricReaderMetrics_1 = __nccwpck_require__(93278);
+const version_1 = __nccwpck_require__(62515);
+const core_1 = __nccwpck_require__(24637);
+/**
+ * A registered reader of metrics that, when linked to a {@link MetricProducer}, offers global
+ * control over metrics.
+ */
+class MetricReader {
+    // Tracks the shutdown state.
+    // TODO: use BindOncePromise here once a new version of @opentelemetry/core is available.
+    _shutdown = false;
+    // Additional MetricProducers which will be combined with the SDK's output
+    _metricProducers;
+    // MetricProducer used by this instance which produces metrics from the SDK
+    _sdkMetricProducer;
+    // Metrics about the MetricReader itself
+    _selfObsMetrics;
+    _aggregationTemporalitySelector;
+    _aggregationSelector;
+    _cardinalitySelector;
+    _otelComponentType;
+    constructor(options) {
+        this._aggregationSelector =
+            options?.aggregationSelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_SELECTOR;
+        this._aggregationTemporalitySelector =
+            options?.aggregationTemporalitySelector ??
+                AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+        this._metricProducers = options?.metricProducers ?? [];
+        this._cardinalitySelector = options?.cardinalitySelector;
+        this._otelComponentType =
+            options?.otelComponentType ?? this.constructor.name;
+        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, api.createNoopMeter());
+    }
+    setMetricProducer(metricProducer) {
+        if (this._sdkMetricProducer) {
+            // This check ensures the following requirement from the spec
+            // (https://opentelemetry.io/docs/specs/otel/metrics/sdk/#metricreader):
+            // > The SDK MUST NOT allow a `MetricReader` instance to be registered
+            // > on more than one `MeterProvider` instance.
+            //
+            // So while the argument is a `MetricProducer`, the relevant user-level
+            // error message is about the **MeterProvider**.
+            throw new Error('MetricReader can not be bound to a MeterProvider again.');
+        }
+        this._sdkMetricProducer = metricProducer;
+        this.onInitialized();
+    }
+    _setSelfObsMeterProvider(meterProvider) {
+        const meter = meterProvider.getMeter('@opentelemetry/sdk-metrics', version_1.VERSION);
+        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, meter);
+    }
+    selectAggregation(instrumentType) {
+        return this._aggregationSelector(instrumentType);
+    }
+    selectAggregationTemporality(instrumentType) {
+        return this._aggregationTemporalitySelector(instrumentType);
+    }
+    selectCardinalityLimit(instrumentType) {
+        return this._cardinalitySelector
+            ? this._cardinalitySelector(instrumentType)
+            : 2000; // default value if no selector is provided
+    }
+    /**
+     * Handle once the SDK has initialized this {@link MetricReader}
+     * Overriding this method is optional.
+     */
+    onInitialized() {
+        // Default implementation is empty.
+    }
+    async collect(options) {
+        if (this._sdkMetricProducer === undefined) {
+            throw new Error('MetricReader is not bound to a MetricProducer');
+        }
+        // Subsequent invocations to collect are not allowed. SDKs SHOULD return some failure for these calls.
+        if (this._shutdown) {
+            throw new Error('MetricReader is shutdown');
+        }
+        const startTime = (0, core_1.hrTime)();
+        const [sdkCollectionResults, ...additionalCollectionResults] = await Promise.all([
+            this._sdkMetricProducer.collect({
+                timeoutMillis: options?.timeoutMillis,
+            }),
+            ...this._metricProducers.map(producer => producer.collect({
+                timeoutMillis: options?.timeoutMillis,
+            })),
+        ]);
+        const endTime = (0, core_1.hrTime)();
+        // Merge the results, keeping the SDK's Resource
+        const errors = sdkCollectionResults.errors.concat(additionalCollectionResults.flatMap(result => result.errors));
+        const collectDuration = (0, core_1.hrTimeToSeconds)((0, core_1.hrTimeDuration)(startTime, endTime));
+        this._selfObsMetrics.recordCollection(collectDuration, errors.length > 0
+            ? (errors[0].name ?? 'collect_error')
+            : undefined);
+        const resource = sdkCollectionResults.resourceMetrics.resource;
+        const scopeMetrics = sdkCollectionResults.resourceMetrics.scopeMetrics.concat(additionalCollectionResults.flatMap(result => result.resourceMetrics.scopeMetrics));
+        return {
+            resourceMetrics: {
+                resource,
+                scopeMetrics,
+            },
+            errors,
+        };
+    }
+    async shutdown(options) {
+        // Do not call shutdown again if it has already been called.
+        if (this._shutdown) {
+            api.diag.error('Cannot call shutdown twice.');
+            return;
+        }
+        // No timeout if timeoutMillis is undefined or null.
+        if (options?.timeoutMillis == null) {
+            await this.onShutdown();
+        }
+        else {
+            await (0, utils_1.callWithTimeout)(this.onShutdown(), options.timeoutMillis);
+        }
+        this._shutdown = true;
+    }
+    async forceFlush(options) {
+        if (this._shutdown) {
+            api.diag.warn('Cannot forceFlush on already shutdown MetricReader.');
+            return;
+        }
+        // No timeout if timeoutMillis is undefined or null.
+        if (options?.timeoutMillis == null) {
+            await this.onForceFlush();
+            return;
+        }
+        await (0, utils_1.callWithTimeout)(this.onForceFlush(), options.timeoutMillis);
+    }
+}
+exports.MetricReader = MetricReader;
+//# sourceMappingURL=MetricReader.js.map
+
+/***/ }),
+
+/***/ 93278:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricReaderMetrics = void 0;
+const semconv_1 = __nccwpck_require__(27710);
+const componentCounter = new Map();
+/**
+ * Generates `otel.sdk.metric_reader.*` self-observability metrics.
+ * https://opentelemetry.io/docs/specs/semconv/otel/sdk-metrics/#metric-otelsdkmetric_readercollectionduration
+ */
+class MetricReaderMetrics {
+    collectionDuration;
+    standardAttrs;
+    constructor(componentType, meter) {
+        const counter = componentCounter.get(componentType) ?? 0;
+        componentCounter.set(componentType, counter + 1);
+        this.standardAttrs = {
+            [semconv_1.ATTR_OTEL_COMPONENT_TYPE]: componentType,
+            [semconv_1.ATTR_OTEL_COMPONENT_NAME]: `${componentType}/${counter}`,
+        };
+        this.collectionDuration = meter.createHistogram(semconv_1.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION, {
+            unit: 's',
+            description: 'The duration of the collect operation of the metric reader.',
+            advice: {
+                explicitBucketBoundaries: [],
+            },
+        });
+    }
+    recordCollection(durationSecs, error) {
+        const attrs = error
+            ? { ...this.standardAttrs, [semconv_1.ATTR_ERROR_TYPE]: error }
+            : this.standardAttrs;
+        this.collectionDuration.record(durationSecs, attrs);
+    }
+}
+exports.MetricReaderMetrics = MetricReaderMetrics;
+//# sourceMappingURL=MetricReaderMetrics.js.map
+
+/***/ }),
+
+/***/ 73176:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.PeriodicExportingMetricReader = void 0;
+const api = __nccwpck_require__(63914);
+const core_1 = __nccwpck_require__(24637);
+const MetricReader_1 = __nccwpck_require__(36071);
+const utils_1 = __nccwpck_require__(20358);
+const MetricData_1 = __nccwpck_require__(48724);
+const MetricDataSplitter_1 = __nccwpck_require__(52207);
+const semconv_1 = __nccwpck_require__(27710);
+/**
+ * {@link MetricReader} which collects metrics based on a user-configurable time interval, and passes the metrics to
+ * the configured {@link PushMetricExporter}
+ */
+class PeriodicExportingMetricReader extends MetricReader_1.MetricReader {
+    _interval;
+    _exporter;
+    _exportInterval;
+    _exportTimeout;
+    _maxExportBatchSize;
+    _ongoingExportPromise = null;
+    constructor(options) {
+        const { exporter, exportIntervalMillis = 60000, metricProducers, cardinalityLimits, maxExportBatchSize, } = options;
+        let { exportTimeoutMillis = 30000 } = options;
+        super({
+            aggregationSelector: exporter.selectAggregation?.bind(exporter),
+            aggregationTemporalitySelector: exporter.selectAggregationTemporality?.bind(exporter),
+            otelComponentType: semconv_1.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER,
+            metricProducers,
+            cardinalitySelector: (instrumentType) => {
+                const limits = {
+                    default: 2000,
+                    ...cardinalityLimits,
+                };
+                switch (instrumentType) {
+                    case MetricData_1.InstrumentType.COUNTER:
+                        return limits.counter ?? limits.default;
+                    case MetricData_1.InstrumentType.GAUGE:
+                        return limits.gauge ?? limits.default;
+                    case MetricData_1.InstrumentType.HISTOGRAM:
+                        return limits.histogram ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+                        return limits.observableCounter ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER:
+                        return limits.observableUpDownCounter ?? limits.default;
+                    case MetricData_1.InstrumentType.OBSERVABLE_GAUGE:
+                        return limits.observableGauge ?? limits.default;
+                    case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
+                        return limits.upDownCounter ?? limits.default;
+                    default:
+                        return limits.default;
+                }
+            },
+        });
+        if (exportIntervalMillis <= 0) {
+            throw Error('exportIntervalMillis must be greater than 0');
+        }
+        if (exportTimeoutMillis <= 0) {
+            throw Error('exportTimeoutMillis must be greater than 0');
+        }
+        if (maxExportBatchSize !== undefined &&
+            (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0)) {
+            throw Error('maxExportBatchSize must be a positive integer');
+        }
+        if (exportIntervalMillis < exportTimeoutMillis) {
+            if ('exportIntervalMillis' in options &&
+                'exportTimeoutMillis' in options) {
+                // An invalid combination of values was explicitly provided.
+                throw Error('exportIntervalMillis must be greater than or equal to exportTimeoutMillis');
+            }
+            else {
+                // An invalid combination of value was implicitly provided.
+                api.diag.info(`Timeout of ${exportTimeoutMillis} exceeds the interval of ${exportIntervalMillis}. Clamping timeout to interval duration.`);
+                exportTimeoutMillis = exportIntervalMillis;
+            }
+        }
+        this._exportInterval = exportIntervalMillis;
+        this._exportTimeout = exportTimeoutMillis;
+        this._exporter = exporter;
+        this._maxExportBatchSize = maxExportBatchSize;
+    }
+    async _runOnce() {
+        try {
+            await this._doRun();
+        }
+        catch (err) {
+            (0, core_1.globalErrorHandler)(err);
+        }
+    }
+    async _doRun() {
+        if (this._ongoingExportPromise) {
+            api.diag.debug('PeriodicExportingMetricReader: export already in progress, skipping');
+            return;
+        }
+        const currentRun = async () => {
+            const { resourceMetrics, errors } = await this.collect({
+                timeoutMillis: this._exportTimeout,
+            });
+            if (errors.length > 0) {
+                api.diag.error('PeriodicExportingMetricReader: metrics collection errors', ...errors);
+            }
+            if (resourceMetrics.resource.asyncAttributesPending) {
+                try {
+                    await resourceMetrics.resource.waitForAsyncAttributes?.();
+                }
+                catch (e) {
+                    api.diag.debug('Error while resolving async portion of resource: ', e);
+                    (0, core_1.globalErrorHandler)(e);
+                }
+            }
+            if (resourceMetrics.scopeMetrics.length === 0) {
+                return;
+            }
+            const batches = this._maxExportBatchSize
+                ? (0, MetricDataSplitter_1.splitMetricData)(resourceMetrics, this._maxExportBatchSize)
+                : [resourceMetrics];
+            let anyErr = null;
+            for (const batch of batches) {
+                try {
+                    const result = await (0, utils_1.callWithTimeout)(core_1.internal._export(this._exporter, batch), this._exportTimeout);
+                    if (result.code !== core_1.ExportResultCode.SUCCESS) {
+                        const err = new Error(`PeriodicExportingMetricReader: metrics export failed (error ${result.error})`);
+                        anyErr = err;
+                    }
+                }
+                catch (e) {
+                    if (e instanceof utils_1.TimeoutError) {
+                        api.diag.error(`PeriodicExportingMetricReader: metrics export timed out after ${this._exportTimeout}ms`);
+                        break;
+                    }
+                    else {
+                        api.diag.error('PeriodicExportingMetricReader: metrics export threw error', e);
+                        anyErr = e instanceof Error ? e : new Error(String(e));
+                    }
+                }
+            }
+            if (anyErr) {
+                throw anyErr;
+            }
+        };
+        this._ongoingExportPromise = currentRun();
+        try {
+            await this._ongoingExportPromise;
+        }
+        finally {
+            this._ongoingExportPromise = null;
+        }
+    }
+    onInitialized() {
+        // start running the interval as soon as this reader is initialized and keep handle for shutdown.
+        this._interval = setInterval(() => {
+            // this._runOnce never rejects. Using void operator to suppress @typescript-eslint/no-floating-promises.
+            void this._runOnce();
+        }, this._exportInterval);
+        // depending on runtime, this may be a 'number' or NodeJS.Timeout
+        if (typeof this._interval !== 'number') {
+            this._interval.unref();
+        }
+    }
+    async onForceFlush() {
+        // Wait for any in-progress export to finish first so that we never run
+        // collect + export concurrently with it.
+        await this._awaitOngoingExport();
+        // forceFlush SHOULD collect and export the latest metrics. If a concurrent
+        // caller already started a fresh export while we were waiting above, await
+        // that one instead of starting yet another collect + export cycle;
+        // otherwise run our own.
+        if (this._ongoingExportPromise) {
+            await this._awaitOngoingExport();
+        }
+        else {
+            await this._runOnce();
+        }
+        await this._exporter.forceFlush();
+    }
+    /**
+     * Helper function to wait for an ongoing export to complete.
+     * Errors are swallowed and handled by the original _runOnce().
+     */
+    async _awaitOngoingExport() {
+        if (this._ongoingExportPromise) {
+            api.diag.debug('PeriodicExportingMetricReader: export already in progress, awaiting ongoing export');
+            try {
+                await this._ongoingExportPromise;
+            }
+            catch {
+                // Error is handled by the _runOnce() that initiated the export.
+            }
+        }
+    }
+    async onShutdown() {
+        if (this._interval) {
+            clearInterval(this._interval);
+        }
+        await this.onForceFlush();
+        await this._exporter.shutdown();
+    }
+}
+exports.PeriodicExportingMetricReader = PeriodicExportingMetricReader;
+//# sourceMappingURL=PeriodicExportingMetricReader.js.map
+
+/***/ }),
+
+/***/ 15995:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.TimeoutError = exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.AggregationType = exports.MeterProvider = exports.ConsoleMetricExporter = exports.InMemoryMetricExporter = exports.PeriodicExportingMetricReader = exports.MetricReader = exports.InstrumentType = exports.DataPointType = exports.AggregationTemporality = void 0;
+var AggregationTemporality_1 = __nccwpck_require__(29720);
+Object.defineProperty(exports, "AggregationTemporality", ({ enumerable: true, get: function () { return AggregationTemporality_1.AggregationTemporality; } }));
+var MetricData_1 = __nccwpck_require__(48724);
+Object.defineProperty(exports, "DataPointType", ({ enumerable: true, get: function () { return MetricData_1.DataPointType; } }));
+Object.defineProperty(exports, "InstrumentType", ({ enumerable: true, get: function () { return MetricData_1.InstrumentType; } }));
+var MetricReader_1 = __nccwpck_require__(36071);
+Object.defineProperty(exports, "MetricReader", ({ enumerable: true, get: function () { return MetricReader_1.MetricReader; } }));
+var PeriodicExportingMetricReader_1 = __nccwpck_require__(73176);
+Object.defineProperty(exports, "PeriodicExportingMetricReader", ({ enumerable: true, get: function () { return PeriodicExportingMetricReader_1.PeriodicExportingMetricReader; } }));
+var InMemoryMetricExporter_1 = __nccwpck_require__(98897);
+Object.defineProperty(exports, "InMemoryMetricExporter", ({ enumerable: true, get: function () { return InMemoryMetricExporter_1.InMemoryMetricExporter; } }));
+var ConsoleMetricExporter_1 = __nccwpck_require__(22286);
+Object.defineProperty(exports, "ConsoleMetricExporter", ({ enumerable: true, get: function () { return ConsoleMetricExporter_1.ConsoleMetricExporter; } }));
+var MeterProvider_1 = __nccwpck_require__(11095);
+Object.defineProperty(exports, "MeterProvider", ({ enumerable: true, get: function () { return MeterProvider_1.MeterProvider; } }));
+var AggregationOption_1 = __nccwpck_require__(76586);
+Object.defineProperty(exports, "AggregationType", ({ enumerable: true, get: function () { return AggregationOption_1.AggregationType; } }));
+var AttributesProcessor_1 = __nccwpck_require__(64722);
+Object.defineProperty(exports, "createAllowListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createAllowListAttributesProcessor; } }));
+Object.defineProperty(exports, "createDenyListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createDenyListAttributesProcessor; } }));
+var utils_1 = __nccwpck_require__(20358);
+Object.defineProperty(exports, "TimeoutError", ({ enumerable: true, get: function () { return utils_1.TimeoutError; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 27710:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ATTR_ERROR_TYPE = exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = exports.ATTR_OTEL_COMPONENT_TYPE = exports.ATTR_OTEL_COMPONENT_NAME = void 0;
+/*
+ * This file contains a copy of unstable semantic convention definitions
+ * used by this package.
+ * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
+ */
+/**
+ * A name uniquely identifying the instance of the OpenTelemetry component within its containing SDK instance.
+ *
+ * @example otlp_grpc_span_exporter/0
+ * @example custom-name
+ *
+ * @note Implementations **SHOULD** ensure a low cardinality for this attribute, even across application or SDK restarts.
+ * E.g. implementations **MUST NOT** use UUIDs as values for this attribute.
+ *
+ * Implementations **MAY** achieve these goals by following a `<otel.component.type>/<instance-counter>` pattern, e.g. `batching_span_processor/0`.
+ * Hereby `otel.component.type` refers to the corresponding attribute value of the component.
+ *
+ * The value of `instance-counter` **MAY** be automatically assigned by the component and uniqueness within the enclosing SDK instance **MUST** be guaranteed.
+ * For example, `<instance-counter>` **MAY** be implemented by using a monotonically increasing counter (starting with `0`), which is incremented every time an
+ * instance of the given component type is started.
+ *
+ * With this implementation, for example the first Batching Span Processor would have `batching_span_processor/0`
+ * as `otel.component.name`, the second one `batching_span_processor/1` and so on.
+ * These values will therefore be reused in the case of an application restart.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OTEL_COMPONENT_NAME = 'otel.component.name';
+/**
+ * A name identifying the type of the OpenTelemetry component.
+ *
+ * @example batching_span_processor
+ * @example com.example.MySpanExporter
+ *
+ * @note If none of the standardized values apply, implementations **SHOULD** use the language-defined name of the type.
+ * E.g. for Java the fully qualified classname **SHOULD** be used in this case.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OTEL_COMPONENT_TYPE = 'otel.component.type';
+/**
+ * Enum value "periodic_metric_reader" for attribute {@link ATTR_OTEL_COMPONENT_TYPE}.
+ *
+ * The builtin SDK periodically exporting metric reader
+ *
+ * @experimental This enum value is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = 'periodic_metric_reader';
+/**
+ * The duration of the collect operation of the metric reader.
+ *
+ * @note For successful collections, `error.type` **MUST NOT** be set. For failed collections, `error.type` **SHOULD** contain the failure cause.
+ * It can happen that metrics collection is successful for some MetricProducers, while others fail. In that case `error.type` **SHOULD** be set to any of the failure causes.
+ *
+ * @experimental This metric is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = 'otel.sdk.metric_reader.collection.duration';
+/**
+ * Describes a class of error the operation ended with.
+ *
+ * @example timeout
+ * @example java.net.UnknownHostException
+ * @example server_certificate_invalid
+ * @example 500
+ *
+ * @note The `error.type` **SHOULD** be predictable, and **SHOULD** have low cardinality.
+ *
+ * When `error.type` is set to a type (e.g., an exception type), its
+ * canonical class name identifying the type within the artifact **SHOULD** be used.
+ *
+ * Instrumentations **SHOULD** document the list of errors they report.
+ *
+ * The cardinality of `error.type` within one instrumentation library **SHOULD** be low.
+ * Telemetry consumers that aggregate data from multiple instrumentation libraries and applications
+ * should be prepared for `error.type` to have high cardinality at query time when no
+ * additional filters are applied.
+ *
+ * If the operation has completed successfully, instrumentations **SHOULD NOT** set `error.type`.
+ *
+ * If a specific domain defines its own set of error identifiers (such as HTTP or RPC status codes),
+ * it's **RECOMMENDED** to:
+ *
+ *   - Use a domain-specific attribute
+ *   - Set `error.type` to capture all errors, regardless of whether they are defined within the domain-specific set or not.
+ */
+exports.ATTR_ERROR_TYPE = 'error.type';
+//# sourceMappingURL=semconv.js.map
+
+/***/ }),
+
+/***/ 79968:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AsyncMetricStorage = void 0;
+const MetricStorage_1 = __nccwpck_require__(18740);
+const DeltaMetricProcessor_1 = __nccwpck_require__(59599);
+const TemporalMetricProcessor_1 = __nccwpck_require__(65963);
+const HashMap_1 = __nccwpck_require__(29899);
+/**
+ * Internal interface.
+ *
+ * Stores and aggregates {@link MetricData} for asynchronous instruments.
+ */
+class AsyncMetricStorage extends MetricStorage_1.MetricStorage {
+    _aggregationCardinalityLimit;
+    _deltaMetricStorage;
+    _temporalMetricStorage;
+    _attributesProcessor;
+    constructor(_instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+        super(_instrumentDescriptor);
+        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
+        this._attributesProcessor = attributesProcessor;
+    }
+    record(measurements, observationTime) {
+        if (this._attributesProcessor === undefined) {
+            this._deltaMetricStorage.batchCumulate(measurements, observationTime);
+            return;
+        }
+        const processed = new HashMap_1.AttributeHashMap();
+        for (const [attributes, value] of measurements.entries()) {
+            processed.set(this._attributesProcessor.process(attributes), value);
+        }
+        this._deltaMetricStorage.batchCumulate(processed, observationTime);
+    }
+    /**
+     * Collects the metrics from this storage. The ObservableCallback is invoked
+     * during the collection.
+     *
+     * Note: This is a stateful operation and may reset any interval-related
+     * state for the MetricCollector.
+     */
+    collect(collector, collectionTime) {
+        const accumulations = this._deltaMetricStorage.collect();
+        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+    }
+}
+exports.AsyncMetricStorage = AsyncMetricStorage;
+//# sourceMappingURL=AsyncMetricStorage.js.map
+
+/***/ }),
+
+/***/ 59599:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DeltaMetricProcessor = void 0;
+const core_1 = __nccwpck_require__(24637);
+const utils_1 = __nccwpck_require__(20358);
+const HashMap_1 = __nccwpck_require__(29899);
+/**
+ * Internal interface.
+ *
+ * Allows synchronous collection of metrics. This processor should allow
+ * allocation of new aggregation cells for metrics and convert cumulative
+ * recording to delta data points.
+ */
+class DeltaMetricProcessor {
+    _activeCollectionStorage = new HashMap_1.AttributeHashMap();
+    // TODO: find a reasonable mean to clean the memo;
+    // https://github.com/open-telemetry/opentelemetry-specification/pull/2208
+    _cumulativeMemoStorage = new HashMap_1.AttributeHashMap();
+    _cardinalityLimit;
+    _overflowAttributes = { 'otel.metric.overflow': true };
+    _overflowHashCode;
+    _aggregator;
+    constructor(aggregator, aggregationCardinalityLimit) {
+        this._aggregator = aggregator;
+        this._cardinalityLimit = (aggregationCardinalityLimit ?? 2000) - 1;
+        this._overflowHashCode = (0, utils_1.hashAttributes)(this._overflowAttributes);
+    }
+    record(value, attributes, collectionTime) {
+        let accumulation = this._activeCollectionStorage.get(attributes);
+        if (!accumulation) {
+            const hrTime = (0, core_1.millisToHrTime)(collectionTime);
+            if (this._activeCollectionStorage.size >= this._cardinalityLimit) {
+                const overflowAccumulation = this._activeCollectionStorage.getOrDefault(this._overflowAttributes, () => this._aggregator.createAccumulation(hrTime));
+                overflowAccumulation?.record(value);
+                return;
+            }
+            accumulation = this._aggregator.createAccumulation(hrTime);
+            this._activeCollectionStorage.set(attributes, accumulation);
+        }
+        accumulation?.record(value);
+    }
+    batchCumulate(measurements, collectionTime) {
+        for (const [originalAttributes, value, originalHashCode,] of measurements.entries()) {
+            let attributes = originalAttributes;
+            let hashCode = originalHashCode;
+            const accumulation = this._aggregator.createAccumulation(collectionTime);
+            accumulation?.record(value);
+            let delta = accumulation;
+            // Diff with recorded cumulative memo.
+            if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+                // has() returned true, previous is present.
+                const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+                delta = this._aggregator.diff(previous, accumulation);
+            }
+            else {
+                // If the cardinality limit is reached, we need to change the attributes
+                if (this._cumulativeMemoStorage.size >= this._cardinalityLimit) {
+                    attributes = this._overflowAttributes;
+                    hashCode = this._overflowHashCode;
+                    if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+                        // has() returned true, previous is present.
+                        const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+                        delta = this._aggregator.diff(previous, accumulation);
+                    }
+                }
+            }
+            // Merge with uncollected active delta.
+            if (this._activeCollectionStorage.has(attributes, hashCode)) {
+                // has() returned true, active is present.
+                const active = this._activeCollectionStorage.get(attributes, hashCode);
+                delta = this._aggregator.merge(active, delta);
+            }
+            // Save the current record and the delta record.
+            this._cumulativeMemoStorage.set(attributes, accumulation, hashCode);
+            this._activeCollectionStorage.set(attributes, delta, hashCode);
+        }
+    }
+    /**
+     * Returns a collection of delta metrics. Start time is the when first
+     * time event collected.
+     */
+    collect() {
+        const unreportedDelta = this._activeCollectionStorage;
+        this._activeCollectionStorage = new HashMap_1.AttributeHashMap();
+        return unreportedDelta;
+    }
+}
+exports.DeltaMetricProcessor = DeltaMetricProcessor;
+//# sourceMappingURL=DeltaMetricProcessor.js.map
+
+/***/ }),
+
+/***/ 29899:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.AttributeHashMap = exports.HashMap = void 0;
+const utils_1 = __nccwpck_require__(20358);
+class HashMap {
+    _valueMap = new Map();
+    _keyMap = new Map();
+    _hash;
+    constructor(hash) {
+        this._hash = hash;
+    }
+    get(key, hashCode) {
+        hashCode ??= this._hash(key);
+        return this._valueMap.get(hashCode);
+    }
+    getOrDefault(key, defaultFactory) {
+        const hash = this._hash(key);
+        if (this._valueMap.has(hash)) {
+            return this._valueMap.get(hash);
+        }
+        const val = defaultFactory();
+        if (!this._keyMap.has(hash)) {
+            this._keyMap.set(hash, key);
+        }
+        this._valueMap.set(hash, val);
+        return val;
+    }
+    set(key, value, hashCode) {
+        hashCode ??= this._hash(key);
+        if (!this._keyMap.has(hashCode)) {
+            this._keyMap.set(hashCode, key);
+        }
+        this._valueMap.set(hashCode, value);
+    }
+    has(key, hashCode) {
+        hashCode ??= this._hash(key);
+        return this._valueMap.has(hashCode);
+    }
+    *keys() {
+        const keyIterator = this._keyMap.entries();
+        let next = keyIterator.next();
+        while (next.done !== true) {
+            yield [next.value[1], next.value[0]];
+            next = keyIterator.next();
+        }
+    }
+    *entries() {
+        const valueIterator = this._valueMap.entries();
+        let next = valueIterator.next();
+        while (next.done !== true) {
+            // next.value[0] here can not be undefined
+            yield [this._keyMap.get(next.value[0]), next.value[1], next.value[0]];
+            next = valueIterator.next();
+        }
+    }
+    get size() {
+        return this._valueMap.size;
+    }
+}
+exports.HashMap = HashMap;
+class AttributeHashMap extends HashMap {
+    constructor() {
+        super(utils_1.hashAttributes);
+    }
+}
+exports.AttributeHashMap = AttributeHashMap;
+//# sourceMappingURL=HashMap.js.map
+
+/***/ }),
+
+/***/ 8563:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterProviderSharedState = void 0;
+const utils_1 = __nccwpck_require__(20358);
+const ViewRegistry_1 = __nccwpck_require__(12731);
+const MeterSharedState_1 = __nccwpck_require__(52952);
+const AggregationOption_1 = __nccwpck_require__(76586);
+/**
+ * An internal record for shared meter provider states.
+ */
+class MeterProviderSharedState {
+    viewRegistry = new ViewRegistry_1.ViewRegistry();
+    metricCollectors = [];
+    meterSharedStates = new Map();
+    resource;
+    constructor(resource) {
+        this.resource = resource;
+    }
+    getMeterSharedState(instrumentationScope) {
+        const id = (0, utils_1.instrumentationScopeId)(instrumentationScope);
+        let meterSharedState = this.meterSharedStates.get(id);
+        if (meterSharedState == null) {
+            meterSharedState = new MeterSharedState_1.MeterSharedState(this, instrumentationScope);
+            this.meterSharedStates.set(id, meterSharedState);
+        }
+        return meterSharedState;
+    }
+    selectAggregations(instrumentType) {
+        const result = [];
+        for (const collector of this.metricCollectors) {
+            result.push([
+                collector,
+                (0, AggregationOption_1.toAggregation)(collector.selectAggregation(instrumentType)),
+            ]);
+        }
+        return result;
+    }
+}
+exports.MeterProviderSharedState = MeterProviderSharedState;
+//# sourceMappingURL=MeterProviderSharedState.js.map
+
+/***/ }),
+
+/***/ 52952:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterSharedState = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(29971);
+const Meter_1 = __nccwpck_require__(80730);
+const AsyncMetricStorage_1 = __nccwpck_require__(79968);
+const MetricStorageRegistry_1 = __nccwpck_require__(53543);
+const MultiWritableMetricStorage_1 = __nccwpck_require__(89383);
+const ObservableRegistry_1 = __nccwpck_require__(7439);
+const SyncMetricStorage_1 = __nccwpck_require__(7365);
+/**
+ * An internal record for shared meter provider states.
+ */
+class MeterSharedState {
+    metricStorageRegistry = new MetricStorageRegistry_1.MetricStorageRegistry();
+    observableRegistry = new ObservableRegistry_1.ObservableRegistry();
+    meter;
+    _meterProviderSharedState;
+    _instrumentationScope;
+    constructor(meterProviderSharedState, instrumentationScope) {
+        this.meter = new Meter_1.Meter(this);
+        this._meterProviderSharedState = meterProviderSharedState;
+        this._instrumentationScope = instrumentationScope;
+    }
+    registerMetricStorage(descriptor) {
+        const storages = this._registerMetricStorage(descriptor, SyncMetricStorage_1.SyncMetricStorage);
+        if (storages.length === 1) {
+            return storages[0];
+        }
+        return new MultiWritableMetricStorage_1.MultiMetricStorage(storages);
+    }
+    registerAsyncMetricStorage(descriptor) {
+        const storages = this._registerMetricStorage(descriptor, AsyncMetricStorage_1.AsyncMetricStorage);
+        return storages;
+    }
+    /**
+     * @param collector opaque handle of {@link MetricCollector} which initiated the collection.
+     * @param collectionTime the HrTime at which the collection was initiated.
+     * @param options options for collection.
+     * @returns the list of metric data collected.
+     */
+    async collect(collector, collectionTime, options) {
+        /**
+         * 1. Call all observable callbacks first.
+         * 2. Collect metric result for the collector.
+         */
+        const errors = await this.observableRegistry.observe(collectionTime, options?.timeoutMillis);
+        const storages = this.metricStorageRegistry.getStorages(collector);
+        // prevent more allocations if there are no storages.
+        if (storages.length === 0) {
+            return null;
+        }
+        const metricDataList = [];
+        storages.forEach(metricStorage => {
+            const metricData = metricStorage.collect(collector, collectionTime);
+            if (metricData != null) {
+                metricDataList.push(metricData);
+            }
+        });
+        // skip this scope if no data was collected (storage created, but no data observed)
+        if (metricDataList.length === 0) {
+            return { errors };
+        }
+        return {
+            scopeMetrics: {
+                scope: this._instrumentationScope,
+                metrics: metricDataList,
+            },
+            errors,
+        };
+    }
+    _registerMetricStorage(descriptor, MetricStorageType) {
+        const views = this._meterProviderSharedState.viewRegistry.findViews(descriptor, this._instrumentationScope);
+        let storages = views.map(view => {
+            const viewDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptorWithView)(view, descriptor);
+            const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleStorage(viewDescriptor);
+            if (compatibleStorage != null) {
+                return compatibleStorage;
+            }
+            const aggregator = view.aggregation.createAggregator(viewDescriptor);
+            const viewStorage = new MetricStorageType(viewDescriptor, aggregator, view.attributesProcessor, this._meterProviderSharedState.metricCollectors, view.aggregationCardinalityLimit);
+            this.metricStorageRegistry.register(viewStorage);
+            return viewStorage;
+        });
+        // Fallback to the per-collector aggregations if no view is configured for the instrument.
+        if (storages.length === 0) {
+            const perCollectorAggregations = this._meterProviderSharedState.selectAggregations(descriptor.type);
+            const collectorStorages = perCollectorAggregations.map(([collector, aggregation]) => {
+                const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleCollectorStorage(collector, descriptor);
+                if (compatibleStorage != null) {
+                    return compatibleStorage;
+                }
+                const aggregator = aggregation.createAggregator(descriptor);
+                const cardinalityLimit = collector.selectCardinalityLimit(descriptor.type);
+                const storage = new MetricStorageType(descriptor, aggregator, undefined, [collector], cardinalityLimit);
+                this.metricStorageRegistry.registerForCollector(collector, storage);
+                return storage;
+            });
+            storages = storages.concat(collectorStorages);
+        }
+        return storages;
+    }
+}
+exports.MeterSharedState = MeterSharedState;
+//# sourceMappingURL=MeterSharedState.js.map
+
+/***/ }),
+
+/***/ 59090:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricCollector = void 0;
+const core_1 = __nccwpck_require__(24637);
+/**
+ * An internal opaque interface that the MetricReader receives as
+ * MetricProducer. It acts as the storage key to the internal metric stream
+ * state for each MetricReader.
+ */
+class MetricCollector {
+    _sharedState;
+    _metricReader;
+    constructor(sharedState, metricReader) {
+        this._sharedState = sharedState;
+        this._metricReader = metricReader;
+    }
+    async collect(options) {
+        const collectionTime = (0, core_1.millisToHrTime)(Date.now());
+        const scopeMetrics = [];
+        const errors = [];
+        const meterCollectionPromises = Array.from(this._sharedState.meterSharedStates.values()).map(async (meterSharedState) => {
+            const current = await meterSharedState.collect(this, collectionTime, options);
+            // only add scope metrics if available
+            if (current?.scopeMetrics != null) {
+                scopeMetrics.push(current.scopeMetrics);
+            }
+            // only add errors if available
+            if (current?.errors != null) {
+                errors.push(...current.errors);
+            }
+        });
+        await Promise.all(meterCollectionPromises);
+        return {
+            resourceMetrics: {
+                resource: this._sharedState.resource,
+                scopeMetrics: scopeMetrics,
+            },
+            errors: errors,
+        };
+    }
+    /**
+     * Delegates for MetricReader.forceFlush.
+     */
+    async forceFlush(options) {
+        await this._metricReader.forceFlush(options);
+    }
+    /**
+     * Delegates for MetricReader.shutdown.
+     */
+    async shutdown(options) {
+        await this._metricReader.shutdown(options);
+    }
+    selectAggregationTemporality(instrumentType) {
+        return this._metricReader.selectAggregationTemporality(instrumentType);
+    }
+    selectAggregation(instrumentType) {
+        return this._metricReader.selectAggregation(instrumentType);
+    }
+    /**
+     * Select the cardinality limit for the given {@link InstrumentType} for this
+     * collector.
+     */
+    selectCardinalityLimit(instrumentType) {
+        return this._metricReader.selectCardinalityLimit?.(instrumentType) ?? 2000;
+    }
+}
+exports.MetricCollector = MetricCollector;
+//# sourceMappingURL=MetricCollector.js.map
+
+/***/ }),
+
+/***/ 18740:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricStorage = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(29971);
+/**
+ * Internal interface.
+ *
+ * Represents a storage from which we can collect metrics.
+ */
+class MetricStorage {
+    _instrumentDescriptor;
+    constructor(instrumentDescriptor) {
+        this._instrumentDescriptor = instrumentDescriptor;
+    }
+    getInstrumentDescriptor() {
+        return this._instrumentDescriptor;
+    }
+    updateDescription(description) {
+        this._instrumentDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(this._instrumentDescriptor.name, this._instrumentDescriptor.type, {
+            description: description,
+            valueType: this._instrumentDescriptor.valueType,
+            unit: this._instrumentDescriptor.unit,
+            advice: this._instrumentDescriptor.advice,
+        });
+    }
+}
+exports.MetricStorage = MetricStorage;
+//# sourceMappingURL=MetricStorage.js.map
+
+/***/ }),
+
+/***/ 53543:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MetricStorageRegistry = void 0;
+const InstrumentDescriptor_1 = __nccwpck_require__(29971);
+const api = __nccwpck_require__(63914);
+const RegistrationConflicts_1 = __nccwpck_require__(34457);
+/**
+ * Internal class for storing {@link MetricStorage}
+ */
+class MetricStorageRegistry {
+    _sharedRegistry = new Map();
+    _perCollectorRegistry = new Map();
+    static create() {
+        return new MetricStorageRegistry();
+    }
+    getStorages(collector) {
+        let storages = [];
+        for (const metricStorages of this._sharedRegistry.values()) {
+            storages = storages.concat(metricStorages);
+        }
+        const perCollectorStorages = this._perCollectorRegistry.get(collector);
+        if (perCollectorStorages != null) {
+            for (const metricStorages of perCollectorStorages.values()) {
+                storages = storages.concat(metricStorages);
+            }
+        }
+        return storages;
+    }
+    register(storage) {
+        this._registerStorage(storage, this._sharedRegistry);
+    }
+    registerForCollector(collector, storage) {
+        let storageMap = this._perCollectorRegistry.get(collector);
+        if (storageMap == null) {
+            storageMap = new Map();
+            this._perCollectorRegistry.set(collector, storageMap);
+        }
+        this._registerStorage(storage, storageMap);
+    }
+    findOrUpdateCompatibleStorage(expectedDescriptor) {
+        const storages = this._sharedRegistry.get(expectedDescriptor.name);
+        if (storages === undefined) {
+            return null;
+        }
+        // If the descriptor is compatible, the type of their metric storage
+        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
+        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+    }
+    findOrUpdateCompatibleCollectorStorage(collector, expectedDescriptor) {
+        const storageMap = this._perCollectorRegistry.get(collector);
+        if (storageMap === undefined) {
+            return null;
+        }
+        const storages = storageMap.get(expectedDescriptor.name);
+        if (storages === undefined) {
+            return null;
+        }
+        // If the descriptor is compatible, the type of their metric storage
+        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
+        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+    }
+    _registerStorage(storage, storageMap) {
+        const descriptor = storage.getInstrumentDescriptor();
+        const storages = storageMap.get(descriptor.name);
+        if (storages === undefined) {
+            storageMap.set(descriptor.name, [storage]);
+            return;
+        }
+        storages.push(storage);
+    }
+    _findOrUpdateCompatibleStorage(expectedDescriptor, existingStorages) {
+        let compatibleStorage = null;
+        for (const existingStorage of existingStorages) {
+            const existingDescriptor = existingStorage.getInstrumentDescriptor();
+            if ((0, InstrumentDescriptor_1.isDescriptorCompatibleWith)(existingDescriptor, expectedDescriptor)) {
+                // Use the longer description if it does not match.
+                if (existingDescriptor.description !== expectedDescriptor.description) {
+                    if (expectedDescriptor.description.length >
+                        existingDescriptor.description.length) {
+                        existingStorage.updateDescription(expectedDescriptor.description);
+                    }
+                    api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered, but has a different description and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'The longer description will be used.\nTo resolve the conflict:', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
+                }
+                // Storage is fully compatible. There will never be more than one pre-existing fully compatible storage.
+                compatibleStorage = existingStorage;
+            }
+            else {
+                // The implementation SHOULD warn about duplicate instrument registration
+                // conflicts after applying View configuration.
+                api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'To resolve the conflict:\n', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
+            }
+        }
+        return compatibleStorage;
+    }
+}
+exports.MetricStorageRegistry = MetricStorageRegistry;
+//# sourceMappingURL=MetricStorageRegistry.js.map
+
+/***/ }),
+
+/***/ 89383:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MultiMetricStorage = void 0;
+const api_1 = __nccwpck_require__(63914);
+/**
+ * Internal interface.
+ */
+class MultiMetricStorage {
+    _backingStorages;
+    hasAttributeProcessor;
+    constructor(backingStorages) {
+        this._backingStorages = backingStorages;
+        this.hasAttributeProcessor = backingStorages.some(s => s.hasAttributeProcessor);
+    }
+    record(value, attributes, context, recordTime) {
+        if (this.hasAttributeProcessor && context === undefined) {
+            context = api_1.context.active();
+        }
+        const storages = this._backingStorages;
+        for (let i = 0; i < storages.length; i++) {
+            storages[i].record(value, attributes, context, recordTime);
+        }
+    }
+}
+exports.MultiMetricStorage = MultiMetricStorage;
+//# sourceMappingURL=MultiWritableMetricStorage.js.map
+
+/***/ }),
+
+/***/ 7439:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ObservableRegistry = void 0;
+const api_1 = __nccwpck_require__(63914);
+const Instruments_1 = __nccwpck_require__(18233);
+const ObservableResult_1 = __nccwpck_require__(54943);
+const utils_1 = __nccwpck_require__(20358);
+/**
+ * An internal interface for managing ObservableCallbacks.
+ *
+ * Every registered callback associated with a set of instruments are be evaluated
+ * exactly once during collection prior to reading data for that instrument.
+ */
+class ObservableRegistry {
+    _callbacks = [];
+    _batchCallbacks = [];
+    addCallback(callback, instrument) {
+        const idx = this._findCallback(callback, instrument);
+        if (idx >= 0) {
+            return;
+        }
+        this._callbacks.push({ callback, instrument });
+    }
+    removeCallback(callback, instrument) {
+        const idx = this._findCallback(callback, instrument);
+        if (idx < 0) {
+            return;
+        }
+        this._callbacks.splice(idx, 1);
+    }
+    addBatchCallback(callback, instruments) {
+        // Create a set of unique instruments.
+        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
+        if (observableInstruments.size === 0) {
+            api_1.diag.error('BatchObservableCallback is not associated with valid instruments', instruments);
+            return;
+        }
+        const idx = this._findBatchCallback(callback, observableInstruments);
+        if (idx >= 0) {
+            return;
+        }
+        this._batchCallbacks.push({ callback, instruments: observableInstruments });
+    }
+    removeBatchCallback(callback, instruments) {
+        // Create a set of unique instruments.
+        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
+        const idx = this._findBatchCallback(callback, observableInstruments);
+        if (idx < 0) {
+            return;
+        }
+        this._batchCallbacks.splice(idx, 1);
+    }
+    /**
+     * @returns a promise of rejected reasons for invoking callbacks.
+     */
+    async observe(collectionTime, timeoutMillis) {
+        const callbackFutures = this._observeCallbacks(collectionTime, timeoutMillis);
+        const batchCallbackFutures = this._observeBatchCallbacks(collectionTime, timeoutMillis);
+        const results = await Promise.allSettled([
+            ...callbackFutures,
+            ...batchCallbackFutures,
+        ]);
+        const rejections = results
+            .filter(result => result.status === 'rejected')
+            .map(result => result.reason);
+        return rejections;
+    }
+    _observeCallbacks(observationTime, timeoutMillis) {
+        return this._callbacks.map(async ({ callback, instrument }) => {
+            const observableResult = new ObservableResult_1.ObservableResultImpl(instrument._descriptor.name, instrument._descriptor.valueType);
+            let callPromise = Promise.resolve(callback(observableResult));
+            if (timeoutMillis != null) {
+                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
+            }
+            await callPromise;
+            instrument._metricStorages.forEach(metricStorage => {
+                metricStorage.record(observableResult._buffer, observationTime);
+            });
+        });
+    }
+    _observeBatchCallbacks(observationTime, timeoutMillis) {
+        return this._batchCallbacks.map(async ({ callback, instruments }) => {
+            const observableResult = new ObservableResult_1.BatchObservableResultImpl();
+            let callPromise = Promise.resolve(callback(observableResult));
+            if (timeoutMillis != null) {
+                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
+            }
+            await callPromise;
+            instruments.forEach(instrument => {
+                const buffer = observableResult._buffer.get(instrument);
+                if (buffer == null) {
+                    return;
+                }
+                instrument._metricStorages.forEach(metricStorage => {
+                    metricStorage.record(buffer, observationTime);
+                });
+            });
+        });
+    }
+    _findCallback(callback, instrument) {
+        return this._callbacks.findIndex(record => {
+            return record.callback === callback && record.instrument === instrument;
+        });
+    }
+    _findBatchCallback(callback, instruments) {
+        return this._batchCallbacks.findIndex(record => {
+            return (record.callback === callback &&
+                (0, utils_1.setEquals)(record.instruments, instruments));
+        });
+    }
+}
+exports.ObservableRegistry = ObservableRegistry;
+//# sourceMappingURL=ObservableRegistry.js.map
+
+/***/ }),
+
+/***/ 7365:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SyncMetricStorage = void 0;
+const api_1 = __nccwpck_require__(63914);
+const MetricStorage_1 = __nccwpck_require__(18740);
+const DeltaMetricProcessor_1 = __nccwpck_require__(59599);
+const TemporalMetricProcessor_1 = __nccwpck_require__(65963);
+/**
+ * Internal interface.
+ *
+ * Stores and aggregates {@link MetricData} for synchronous instruments.
+ */
+class SyncMetricStorage extends MetricStorage_1.MetricStorage {
+    _aggregationCardinalityLimit;
+    _deltaMetricStorage;
+    _temporalMetricStorage;
+    _attributesProcessor;
+    constructor(instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+        super(instrumentDescriptor);
+        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
+        this._attributesProcessor = attributesProcessor;
+        this.hasAttributeProcessor = attributesProcessor !== undefined;
+    }
+    hasAttributeProcessor;
+    record(value, attributes, context, recordTime) {
+        if (this._attributesProcessor !== undefined) {
+            attributes = this._attributesProcessor.process(attributes, context ?? api_1.context.active());
+        }
+        this._deltaMetricStorage.record(value, attributes, recordTime);
+    }
+    /**
+     * Collects the metrics from this storage.
+     *
+     * Note: This is a stateful operation and may reset any interval-related
+     * state for the MetricCollector.
+     */
+    collect(collector, collectionTime) {
+        const accumulations = this._deltaMetricStorage.collect();
+        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+    }
+}
+exports.SyncMetricStorage = SyncMetricStorage;
+//# sourceMappingURL=SyncMetricStorage.js.map
+
+/***/ }),
+
+/***/ 65963:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.TemporalMetricProcessor = void 0;
+const AggregationTemporality_1 = __nccwpck_require__(29720);
+const HashMap_1 = __nccwpck_require__(29899);
+/**
+ * Internal interface.
+ *
+ * Provides unique reporting for each collector. Allows synchronous collection
+ * of metrics and reports given temporality values.
+ */
+class TemporalMetricProcessor {
+    _aggregator;
+    _unreportedAccumulations = new Map();
+    _reportHistory = new Map();
+    constructor(aggregator, collectorHandles) {
+        this._aggregator = aggregator;
+        collectorHandles.forEach(handle => {
+            this._unreportedAccumulations.set(handle, []);
+        });
+    }
+    /**
+     * Builds the {@link MetricData} streams to report against a specific MetricCollector.
+     * @param collector The information of the MetricCollector.
+     * @param collectors The registered collectors.
+     * @param instrumentDescriptor The instrumentation descriptor that these metrics generated with.
+     * @param currentAccumulations The current accumulation of metric data from instruments.
+     * @param collectionTime The current collection timestamp.
+     * @returns The {@link MetricData} points or `null`.
+     */
+    buildMetrics(collector, instrumentDescriptor, currentAccumulations, collectionTime) {
+        this._stashAccumulations(currentAccumulations);
+        const unreportedAccumulations = this._getMergedUnreportedAccumulations(collector);
+        let result = unreportedAccumulations;
+        let aggregationTemporality;
+        // Check our last report time.
+        if (this._reportHistory.has(collector)) {
+            const last = this._reportHistory.get(collector);
+            const lastCollectionTime = last.collectionTime;
+            aggregationTemporality = last.aggregationTemporality;
+            // Use aggregation temporality + instrument to determine if we do a merge or a diff of
+            // previous. We have the following four scenarios:
+            // 1. Cumulative Aggregation (temporality) + Delta recording (sync instrument).
+            //    Here we merge with our last record to get a cumulative aggregation.
+            // 2. Cumulative Aggregation + Cumulative recording (async instrument).
+            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
+            //    Here we merge with our last record to get a cumulative aggregation.
+            // 3. Delta Aggregation + Delta recording
+            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
+            // 4. Delta Aggregation + Cumulative recording.
+            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
+            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
+            if (aggregationTemporality === AggregationTemporality_1.AggregationTemporality.CUMULATIVE) {
+                // We need to make sure the current delta recording gets merged into the previous cumulative
+                // for the next cumulative recording.
+                result = TemporalMetricProcessor.merge(last.accumulations, unreportedAccumulations, this._aggregator);
+            }
+            else {
+                result = TemporalMetricProcessor.calibrateStartTime(last.accumulations, unreportedAccumulations, lastCollectionTime);
+            }
+        }
+        else {
+            // Call into user code to select aggregation temporality for the instrument.
+            aggregationTemporality = collector.selectAggregationTemporality(instrumentDescriptor.type);
+        }
+        // Update last reported (cumulative) accumulation.
+        this._reportHistory.set(collector, {
+            accumulations: result,
+            collectionTime,
+            aggregationTemporality,
+        });
+        const accumulationRecords = AttributesMapToAccumulationRecords(result);
+        // do not convert to metric data if there is nothing to convert.
+        if (accumulationRecords.length === 0) {
+            return undefined;
+        }
+        return this._aggregator.toMetricData(instrumentDescriptor, aggregationTemporality, accumulationRecords, 
+        /* endTime */ collectionTime);
+    }
+    _stashAccumulations(currentAccumulation) {
+        const registeredCollectors = this._unreportedAccumulations.keys();
+        for (const collector of registeredCollectors) {
+            let stash = this._unreportedAccumulations.get(collector);
+            if (stash === undefined) {
+                stash = [];
+                this._unreportedAccumulations.set(collector, stash);
+            }
+            stash.push(currentAccumulation);
+        }
+    }
+    _getMergedUnreportedAccumulations(collector) {
+        let result = new HashMap_1.AttributeHashMap();
+        const unreportedList = this._unreportedAccumulations.get(collector);
+        this._unreportedAccumulations.set(collector, []);
+        if (unreportedList === undefined) {
+            return result;
+        }
+        for (const it of unreportedList) {
+            result = TemporalMetricProcessor.merge(result, it, this._aggregator);
+        }
+        return result;
+    }
+    static merge(last, current, aggregator) {
+        const result = last;
+        const iterator = current.entries();
+        let next = iterator.next();
+        while (next.done !== true) {
+            const [key, record, hash] = next.value;
+            if (last.has(key, hash)) {
+                const lastAccumulation = last.get(key, hash);
+                // last.has() returned true, lastAccumulation is present.
+                const accumulation = aggregator.merge(lastAccumulation, record);
+                result.set(key, accumulation, hash);
+            }
+            else {
+                result.set(key, record, hash);
+            }
+            next = iterator.next();
+        }
+        return result;
+    }
+    /**
+     * Calibrate the reported metric streams' startTime to lastCollectionTime. Leaves
+     * the new stream to be the initial observation time unchanged.
+     */
+    static calibrateStartTime(last, current, lastCollectionTime) {
+        for (const [key, hash] of last.keys()) {
+            const currentAccumulation = current.get(key, hash);
+            currentAccumulation?.setStartTime(lastCollectionTime);
+        }
+        return current;
+    }
+}
+exports.TemporalMetricProcessor = TemporalMetricProcessor;
+// TypeScript complains about converting 3 elements tuple to AccumulationRecord<T>.
+function AttributesMapToAccumulationRecords(map) {
+    return Array.from(map.entries());
+}
+//# sourceMappingURL=TemporalMetricProcessor.js.map
+
+/***/ }),
+
+/***/ 20358:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.equalsCaseInsensitive = exports.binarySearchUB = exports.setEquals = exports.callWithTimeout = exports.TimeoutError = exports.instrumentationScopeId = exports.hashAttributes = void 0;
+/**
+ * Converting the unordered attributes into unique identifier string.
+ * @param attributes user provided unordered Attributes.
+ */
+function hashAttributes(attributes) {
+    let keys = Object.keys(attributes);
+    if (keys.length === 0)
+        return '';
+    // Return a string that is stable on key orders.
+    keys = keys.sort();
+    return JSON.stringify(keys.map(key => [key, attributes[key]]));
+}
+exports.hashAttributes = hashAttributes;
+/**
+ * Converting the instrumentation scope object to a unique identifier string.
+ * @param instrumentationScope
+ */
+function instrumentationScopeId(instrumentationScope) {
+    return `${instrumentationScope.name}:${instrumentationScope.version ?? ''}:${instrumentationScope.schemaUrl ?? ''}`;
+}
+exports.instrumentationScopeId = instrumentationScopeId;
+/**
+ * Error that is thrown on timeouts.
+ */
+class TimeoutError extends Error {
+    constructor(message) {
+        super(message);
+        // manually adjust prototype to retain `instanceof` functionality when targeting ES5, see:
+        // https://github.com/Microsoft/TypeScript-wiki/blob/main/Breaking-Changes.md#extending-built-ins-like-error-array-and-map-may-no-longer-work
+        Object.setPrototypeOf(this, TimeoutError.prototype);
+    }
+}
+exports.TimeoutError = TimeoutError;
+/**
+ * Adds a timeout to a promise and rejects if the specified timeout has elapsed. Also rejects if the specified promise
+ * rejects, and resolves if the specified promise resolves.
+ *
+ * <p> NOTE: this operation will continue even after it throws a {@link TimeoutError}.
+ *
+ * @param promise promise to use with timeout.
+ * @param timeout the timeout in milliseconds until the returned promise is rejected.
+ */
+function callWithTimeout(promise, timeout) {
+    let timeoutHandle;
+    const timeoutPromise = new Promise(function timeoutFunction(_resolve, reject) {
+        timeoutHandle = setTimeout(function timeoutHandler() {
+            reject(new TimeoutError('Operation timed out.'));
+        }, timeout);
+    });
+    return Promise.race([promise, timeoutPromise]).then(result => {
+        clearTimeout(timeoutHandle);
+        return result;
+    }, reason => {
+        clearTimeout(timeoutHandle);
+        throw reason;
+    });
+}
+exports.callWithTimeout = callWithTimeout;
+function setEquals(lhs, rhs) {
+    if (lhs.size !== rhs.size) {
+        return false;
+    }
+    for (const item of lhs) {
+        if (!rhs.has(item)) {
+            return false;
+        }
+    }
+    return true;
+}
+exports.setEquals = setEquals;
+/**
+ * Binary search the sorted array to the find upper bound for the value.
+ * @param arr
+ * @param value
+ * @returns
+ */
+function binarySearchUB(arr, value) {
+    let lo = 0;
+    let hi = arr.length - 1;
+    let ret = arr.length;
+    while (hi >= lo) {
+        const mid = lo + Math.trunc((hi - lo) / 2);
+        if (arr[mid] < value) {
+            lo = mid + 1;
+        }
+        else {
+            ret = mid;
+            hi = mid - 1;
+        }
+    }
+    return ret;
+}
+exports.binarySearchUB = binarySearchUB;
+function equalsCaseInsensitive(lhs, rhs) {
+    return lhs.toLowerCase() === rhs.toLowerCase();
+}
+exports.equalsCaseInsensitive = equalsCaseInsensitive;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
+/***/ 62515:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.VERSION = void 0;
+// this is autogenerated file, see scripts/version-update.js
+exports.VERSION = '2.11.0';
+//# sourceMappingURL=version.js.map
+
+/***/ }),
+
+/***/ 27367:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DEFAULT_AGGREGATION = exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = exports.HISTOGRAM_AGGREGATION = exports.LAST_VALUE_AGGREGATION = exports.SUM_AGGREGATION = exports.DROP_AGGREGATION = exports.DefaultAggregation = exports.ExponentialHistogramAggregation = exports.ExplicitBucketHistogramAggregation = exports.HistogramAggregation = exports.LastValueAggregation = exports.SumAggregation = exports.DropAggregation = void 0;
+const api = __nccwpck_require__(63914);
+const aggregator_1 = __nccwpck_require__(31753);
+const MetricData_1 = __nccwpck_require__(48724);
+/**
+ * The default drop aggregation.
+ */
+class DropAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.DropAggregator();
+    createAggregator(_instrument) {
+        return DropAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.DropAggregation = DropAggregation;
+/**
+ * The default sum aggregation.
+ */
+class SumAggregation {
+    static MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(true);
+    static NON_MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(false);
+    createAggregator(instrument) {
+        switch (instrument.type) {
+            case MetricData_1.InstrumentType.COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+            case MetricData_1.InstrumentType.HISTOGRAM: {
+                return SumAggregation.MONOTONIC_INSTANCE;
+            }
+            default: {
+                return SumAggregation.NON_MONOTONIC_INSTANCE;
+            }
+        }
+    }
+}
+exports.SumAggregation = SumAggregation;
+/**
+ * The default last value aggregation.
+ */
+class LastValueAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.LastValueAggregator();
+    createAggregator(_instrument) {
+        return LastValueAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.LastValueAggregation = LastValueAggregation;
+/**
+ * The default histogram aggregation.
+
+ */
+class HistogramAggregation {
+    static DEFAULT_INSTANCE = new aggregator_1.HistogramAggregator([0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000], true);
+    createAggregator(_instrument) {
+        return HistogramAggregation.DEFAULT_INSTANCE;
+    }
+}
+exports.HistogramAggregation = HistogramAggregation;
+/**
+ * The explicit bucket histogram aggregation.
+ */
+class ExplicitBucketHistogramAggregation {
+    _boundaries;
+    _recordMinMax;
+    /**
+     * @param boundaries the bucket boundaries of the histogram aggregation
+     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+     */
+    constructor(boundaries, recordMinMax = true) {
+        if (boundaries == null) {
+            throw new Error('ExplicitBucketHistogramAggregation should be created with explicit boundaries, if a single bucket histogram is required, please pass an empty array');
+        }
+        // Copy the boundaries array for modification.
+        boundaries = boundaries.concat();
+        // We need to an ordered set to be able to correctly compute count for each
+        // boundary since we'll iterate on each in order.
+        boundaries = boundaries.sort((a, b) => a - b);
+        // Remove all Infinity from the boundaries.
+        const minusInfinityIndex = boundaries.lastIndexOf(-Infinity);
+        let infinityIndex = boundaries.indexOf(Infinity);
+        if (infinityIndex === -1) {
+            infinityIndex = undefined;
+        }
+        this._boundaries = boundaries.slice(minusInfinityIndex + 1, infinityIndex);
+        this._recordMinMax = recordMinMax;
+    }
+    createAggregator(_instrument) {
+        return new aggregator_1.HistogramAggregator(this._boundaries, this._recordMinMax);
+    }
+}
+exports.ExplicitBucketHistogramAggregation = ExplicitBucketHistogramAggregation;
+class ExponentialHistogramAggregation {
+    _maxSize;
+    _recordMinMax;
+    constructor(maxSize = 160, recordMinMax = true) {
+        this._maxSize = maxSize;
+        this._recordMinMax = recordMinMax;
+    }
+    createAggregator(_instrument) {
+        return new aggregator_1.ExponentialHistogramAggregator(this._maxSize, this._recordMinMax);
+    }
+}
+exports.ExponentialHistogramAggregation = ExponentialHistogramAggregation;
+/**
+ * The default aggregation.
+ */
+class DefaultAggregation {
+    _resolve(instrument) {
+        // cast to unknown to disable complaints on the (unreachable) fallback.
+        switch (instrument.type) {
+            case MetricData_1.InstrumentType.COUNTER:
+            case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
+            case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER: {
+                return exports.SUM_AGGREGATION;
+            }
+            case MetricData_1.InstrumentType.GAUGE:
+            case MetricData_1.InstrumentType.OBSERVABLE_GAUGE: {
+                return exports.LAST_VALUE_AGGREGATION;
+            }
+            case MetricData_1.InstrumentType.HISTOGRAM: {
+                if (instrument.advice.explicitBucketBoundaries) {
+                    return new ExplicitBucketHistogramAggregation(instrument.advice.explicitBucketBoundaries);
+                }
+                return exports.HISTOGRAM_AGGREGATION;
+            }
+        }
+        api.diag.warn(`Unable to recognize instrument type: ${instrument.type}`);
+        return exports.DROP_AGGREGATION;
+    }
+    createAggregator(instrument) {
+        return this._resolve(instrument).createAggregator(instrument);
+    }
+}
+exports.DefaultAggregation = DefaultAggregation;
+exports.DROP_AGGREGATION = new DropAggregation();
+exports.SUM_AGGREGATION = new SumAggregation();
+exports.LAST_VALUE_AGGREGATION = new LastValueAggregation();
+exports.HISTOGRAM_AGGREGATION = new HistogramAggregation();
+exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = new ExponentialHistogramAggregation();
+exports.DEFAULT_AGGREGATION = new DefaultAggregation();
+//# sourceMappingURL=Aggregation.js.map
+
+/***/ }),
+
+/***/ 76586:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.toAggregation = exports.AggregationType = void 0;
+const Aggregation_1 = __nccwpck_require__(27367);
+var AggregationType;
+(function (AggregationType) {
+    AggregationType[AggregationType["DEFAULT"] = 0] = "DEFAULT";
+    AggregationType[AggregationType["DROP"] = 1] = "DROP";
+    AggregationType[AggregationType["SUM"] = 2] = "SUM";
+    AggregationType[AggregationType["LAST_VALUE"] = 3] = "LAST_VALUE";
+    AggregationType[AggregationType["EXPLICIT_BUCKET_HISTOGRAM"] = 4] = "EXPLICIT_BUCKET_HISTOGRAM";
+    AggregationType[AggregationType["EXPONENTIAL_HISTOGRAM"] = 5] = "EXPONENTIAL_HISTOGRAM";
+})(AggregationType || (exports.AggregationType = AggregationType = {}));
+function toAggregation(option) {
+    switch (option.type) {
+        case AggregationType.DEFAULT:
+            return Aggregation_1.DEFAULT_AGGREGATION;
+        case AggregationType.DROP:
+            return Aggregation_1.DROP_AGGREGATION;
+        case AggregationType.SUM:
+            return Aggregation_1.SUM_AGGREGATION;
+        case AggregationType.LAST_VALUE:
+            return Aggregation_1.LAST_VALUE_AGGREGATION;
+        case AggregationType.EXPONENTIAL_HISTOGRAM: {
+            const expOption = option;
+            return new Aggregation_1.ExponentialHistogramAggregation(expOption.options?.maxSize, expOption.options?.recordMinMax);
+        }
+        case AggregationType.EXPLICIT_BUCKET_HISTOGRAM: {
+            const expOption = option;
+            if (expOption.options == null) {
+                return Aggregation_1.HISTOGRAM_AGGREGATION;
+            }
+            else {
+                return new Aggregation_1.ExplicitBucketHistogramAggregation(expOption.options?.boundaries, expOption.options?.recordMinMax);
+            }
+        }
+        default:
+            throw new Error('Unsupported Aggregation');
+    }
+}
+exports.toAggregation = toAggregation;
+//# sourceMappingURL=AggregationOption.js.map
+
+/***/ }),
+
+/***/ 64722:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.createMultiAttributesProcessor = exports.createNoopAttributesProcessor = void 0;
+class NoopAttributesProcessor {
+    process(incoming, _context) {
+        return incoming;
+    }
+}
+class MultiAttributesProcessor {
+    _processors;
+    constructor(processors) {
+        this._processors = processors;
+    }
+    process(incoming, context) {
+        let filteredAttributes = incoming;
+        for (const processor of this._processors) {
+            filteredAttributes = processor.process(filteredAttributes, context);
+        }
+        return filteredAttributes;
+    }
+}
+class AllowListProcessor {
+    _allowedAttributeNames;
+    constructor(allowedAttributeNames) {
+        this._allowedAttributeNames = new Set(allowedAttributeNames);
+    }
+    process(incoming, _context) {
+        const filteredAttributes = {};
+        for (const attributeName in incoming) {
+            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
+                this._allowedAttributeNames.has(attributeName)) {
+                filteredAttributes[attributeName] = incoming[attributeName];
+            }
+        }
+        return filteredAttributes;
+    }
+}
+class DenyListProcessor {
+    _deniedAttributeNames;
+    constructor(deniedAttributeNames) {
+        this._deniedAttributeNames = new Set(deniedAttributeNames);
+    }
+    process(incoming, _context) {
+        const filteredAttributes = {};
+        for (const attributeName in incoming) {
+            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
+                !this._deniedAttributeNames.has(attributeName)) {
+                filteredAttributes[attributeName] = incoming[attributeName];
+            }
+        }
+        return filteredAttributes;
+    }
+}
+/**
+ * @internal
+ *
+ * Create an {@link IAttributesProcessor} that acts as a simple pass-through for attributes.
+ */
+function createNoopAttributesProcessor() {
+    return NOOP;
+}
+exports.createNoopAttributesProcessor = createNoopAttributesProcessor;
+/**
+ * @internal
+ *
+ * Create an {@link IAttributesProcessor} that applies all processors from the provided list in order.
+ *
+ * @param processors Processors to apply in order.
+ */
+function createMultiAttributesProcessor(processors) {
+    return new MultiAttributesProcessor(processors);
+}
+exports.createMultiAttributesProcessor = createMultiAttributesProcessor;
+/**
+ * Create an {@link IAttributesProcessor} that filters by allowed attribute names and drops any names that are not in the
+ * allow list.
+ */
+function createAllowListAttributesProcessor(attributeAllowList) {
+    return new AllowListProcessor(attributeAllowList);
+}
+exports.createAllowListAttributesProcessor = createAllowListAttributesProcessor;
+/**
+ * Create an {@link IAttributesProcessor} that drops attributes based on the names provided in the deny list
+ */
+function createDenyListAttributesProcessor(attributeDenyList) {
+    return new DenyListProcessor(attributeDenyList);
+}
+exports.createDenyListAttributesProcessor = createDenyListAttributesProcessor;
+const NOOP = new NoopAttributesProcessor();
+//# sourceMappingURL=AttributesProcessor.js.map
+
+/***/ }),
+
+/***/ 17461:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.InstrumentSelector = void 0;
+const Predicate_1 = __nccwpck_require__(98780);
+class InstrumentSelector {
+    _nameFilter;
+    _type;
+    _unitFilter;
+    constructor(criteria) {
+        this._nameFilter = new Predicate_1.PatternPredicate(criteria?.name ?? '*');
+        this._type = criteria?.type;
+        this._unitFilter = new Predicate_1.ExactPredicate(criteria?.unit);
+    }
+    getType() {
+        return this._type;
+    }
+    getNameFilter() {
+        return this._nameFilter;
+    }
+    getUnitFilter() {
+        return this._unitFilter;
+    }
+}
+exports.InstrumentSelector = InstrumentSelector;
+//# sourceMappingURL=InstrumentSelector.js.map
+
+/***/ }),
+
+/***/ 47949:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MeterSelector = void 0;
+const Predicate_1 = __nccwpck_require__(98780);
+class MeterSelector {
+    _nameFilter;
+    _versionFilter;
+    _schemaUrlFilter;
+    constructor(criteria) {
+        this._nameFilter = new Predicate_1.ExactPredicate(criteria?.name);
+        this._versionFilter = new Predicate_1.ExactPredicate(criteria?.version);
+        this._schemaUrlFilter = new Predicate_1.ExactPredicate(criteria?.schemaUrl);
+    }
+    getNameFilter() {
+        return this._nameFilter;
+    }
+    /**
+     * TODO: semver filter? no spec yet.
+     */
+    getVersionFilter() {
+        return this._versionFilter;
+    }
+    getSchemaUrlFilter() {
+        return this._schemaUrlFilter;
+    }
+}
+exports.MeterSelector = MeterSelector;
+//# sourceMappingURL=MeterSelector.js.map
+
+/***/ }),
+
+/***/ 98780:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ExactPredicate = exports.PatternPredicate = void 0;
+// https://tc39.es/proposal-regex-escaping
+// escape ^ $ \ .  + ? ( ) [ ] { } |
+// do not need to escape * as we interpret it as wildcard
+const ESCAPE = /[\^$\\.+?()[\]{}|]/g;
+/**
+ * Wildcard pattern predicate, supports patterns like `*`, `foo*`, `*bar`.
+ */
+class PatternPredicate {
+    _matchAll;
+    _regexp;
+    constructor(pattern) {
+        if (pattern === '*') {
+            this._matchAll = true;
+            this._regexp = /.*/;
+        }
+        else {
+            this._matchAll = false;
+            this._regexp = new RegExp(PatternPredicate.escapePattern(pattern));
+        }
+    }
+    match(str) {
+        if (this._matchAll) {
+            return true;
+        }
+        return this._regexp.test(str);
+    }
+    static escapePattern(pattern) {
+        return `^${pattern.replace(ESCAPE, '\\$&').replace('*', '.*')}$`;
+    }
+    static hasWildcard(pattern) {
+        return pattern.includes('*');
+    }
+}
+exports.PatternPredicate = PatternPredicate;
+class ExactPredicate {
+    _matchAll;
+    _pattern;
+    constructor(pattern) {
+        this._matchAll = pattern === undefined;
+        this._pattern = pattern;
+    }
+    match(str) {
+        if (this._matchAll) {
+            return true;
+        }
+        if (str === this._pattern) {
+            return true;
+        }
+        return false;
+    }
+}
+exports.ExactPredicate = ExactPredicate;
+//# sourceMappingURL=Predicate.js.map
+
+/***/ }),
+
+/***/ 34457:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getConflictResolutionRecipe = exports.getDescriptionResolutionRecipe = exports.getTypeConflictResolutionRecipe = exports.getUnitConflictResolutionRecipe = exports.getValueTypeConflictResolutionRecipe = exports.getIncompatibilityDetails = void 0;
+function getIncompatibilityDetails(existing, otherDescriptor) {
+    let incompatibility = '';
+    if (existing.unit !== otherDescriptor.unit) {
+        incompatibility += `\t- Unit '${existing.unit}' does not match '${otherDescriptor.unit}'\n`;
+    }
+    if (existing.type !== otherDescriptor.type) {
+        incompatibility += `\t- Type '${existing.type}' does not match '${otherDescriptor.type}'\n`;
+    }
+    if (existing.valueType !== otherDescriptor.valueType) {
+        incompatibility += `\t- Value Type '${existing.valueType}' does not match '${otherDescriptor.valueType}'\n`;
+    }
+    if (existing.description !== otherDescriptor.description) {
+        incompatibility += `\t- Description '${existing.description}' does not match '${otherDescriptor.description}'\n`;
+    }
+    return incompatibility;
+}
+exports.getIncompatibilityDetails = getIncompatibilityDetails;
+function getValueTypeConflictResolutionRecipe(existing, otherDescriptor) {
+    return `\t- use valueType '${existing.valueType}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+exports.getValueTypeConflictResolutionRecipe = getValueTypeConflictResolutionRecipe;
+function getUnitConflictResolutionRecipe(existing, otherDescriptor) {
+    return `\t- use unit '${existing.unit}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+exports.getUnitConflictResolutionRecipe = getUnitConflictResolutionRecipe;
+function getTypeConflictResolutionRecipe(existing, otherDescriptor) {
+    const selector = {
+        name: otherDescriptor.name,
+        type: otherDescriptor.type,
+        unit: otherDescriptor.unit,
+    };
+    const selectorString = JSON.stringify(selector);
+    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'`;
+}
+exports.getTypeConflictResolutionRecipe = getTypeConflictResolutionRecipe;
+function getDescriptionResolutionRecipe(existing, otherDescriptor) {
+    const selector = {
+        name: otherDescriptor.name,
+        type: otherDescriptor.type,
+        unit: otherDescriptor.unit,
+    };
+    const selectorString = JSON.stringify(selector);
+    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'
+    \t- OR - create a new view with the name ${existing.name} and description '${existing.description}' and InstrumentSelector ${selectorString}
+    \t- OR - create a new view with the name ${otherDescriptor.name} and description '${existing.description}' and InstrumentSelector ${selectorString}`;
+}
+exports.getDescriptionResolutionRecipe = getDescriptionResolutionRecipe;
+function getConflictResolutionRecipe(existing, otherDescriptor) {
+    // Conflicts that cannot be solved via views.
+    if (existing.valueType !== otherDescriptor.valueType) {
+        return getValueTypeConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    if (existing.unit !== otherDescriptor.unit) {
+        return getUnitConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    // Conflicts that can be solved via views.
+    if (existing.type !== otherDescriptor.type) {
+        // this will automatically solve possible description conflicts.
+        return getTypeConflictResolutionRecipe(existing, otherDescriptor);
+    }
+    if (existing.description !== otherDescriptor.description) {
+        return getDescriptionResolutionRecipe(existing, otherDescriptor);
+    }
+    return '';
+}
+exports.getConflictResolutionRecipe = getConflictResolutionRecipe;
+//# sourceMappingURL=RegistrationConflicts.js.map
+
+/***/ }),
+
+/***/ 28752:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.View = void 0;
+const Predicate_1 = __nccwpck_require__(98780);
+const AttributesProcessor_1 = __nccwpck_require__(64722);
+const InstrumentSelector_1 = __nccwpck_require__(17461);
+const MeterSelector_1 = __nccwpck_require__(47949);
+const AggregationOption_1 = __nccwpck_require__(76586);
+function isSelectorNotProvided(options) {
+    return (options.instrumentName == null &&
+        options.instrumentType == null &&
+        options.instrumentUnit == null &&
+        options.meterName == null &&
+        options.meterVersion == null &&
+        options.meterSchemaUrl == null);
+}
+function validateViewOptions(viewOptions) {
+    // If no criteria is provided, the SDK SHOULD treat it as an error.
+    // It is recommended that the SDK implementations fail fast.
+    if (isSelectorNotProvided(viewOptions)) {
+        throw new Error('Cannot create view with no selector arguments supplied');
+    }
+    // the SDK SHOULD NOT allow Views with a specified name to be declared with instrument selectors that
+    // may select more than one instrument (e.g. wild card instrument name) in the same Meter.
+    if (viewOptions.name != null &&
+        (viewOptions?.instrumentName == null ||
+            Predicate_1.PatternPredicate.hasWildcard(viewOptions.instrumentName))) {
+        throw new Error('Views with a specified name must be declared with an instrument selector that selects at most one instrument per meter.');
+    }
+}
+/**
+ * Can be passed to a {@link MeterProvider} to select instruments and alter their metric stream.
+ */
+class View {
+    name;
+    description;
+    aggregation;
+    attributesProcessor;
+    instrumentSelector;
+    meterSelector;
+    aggregationCardinalityLimit;
+    /**
+     * Create a new {@link View} instance.
+     *
+     * Parameters can be categorized as two types:
+     *  Instrument selection criteria: Used to describe the instrument(s) this view will be applied to.
+     *  Will be treated as additive (the Instrument has to meet all the provided criteria to be selected).
+     *
+     *  Metric stream altering: Alter the metric stream of instruments selected by instrument selection criteria.
+     *
+     * @param viewOptions {@link ViewOptions} for altering the metric stream and instrument selection.
+     * @param viewOptions.name
+     * Alters the metric stream:
+     *  This will be used as the name of the metrics stream.
+     *  If not provided, the original Instrument name will be used.
+     * @param viewOptions.description
+     * Alters the metric stream:
+     *  This will be used as the description of the metrics stream.
+     *  If not provided, the original Instrument description will be used by default.
+     * @param viewOptions.attributesProcessors
+     * Alters the metric stream:
+     *  If provided, the attributes will be modified as defined by the added processors.
+     *  If not provided, all attribute keys will be used by default.
+     * @param viewOptions.aggregationCardinalityLimit
+     * Alters the metric stream:
+     *  Sets a limit on the number of unique attribute combinations (cardinality) that can be aggregated.
+     *  If not provided, the default limit of 2000 will be used.
+     * @param viewOptions.aggregation
+     * Alters the metric stream:
+     *  Alters the {@link Aggregation} of the metric stream.
+     * @param viewOptions.instrumentName
+     * Instrument selection criteria:
+     *  Original name of the Instrument(s) with wildcard support.
+     * @param viewOptions.instrumentType
+     * Instrument selection criteria:
+     *  The original type of the Instrument(s).
+     * @param viewOptions.instrumentUnit
+     * Instrument selection criteria:
+     *  The unit of the Instrument(s).
+     * @param viewOptions.meterName
+     * Instrument selection criteria:
+     *  The name of the Meter. No wildcard support, name must match the meter exactly.
+     * @param viewOptions.meterVersion
+     * Instrument selection criteria:
+     *  The version of the Meter. No wildcard support, version must match exactly.
+     * @param viewOptions.meterSchemaUrl
+     * Instrument selection criteria:
+     *  The schema URL of the Meter. No wildcard support, schema URL must match exactly.
+     *
+     * @example
+     * // Create a view that changes the Instrument 'my.instrument' to use to an
+     * // ExplicitBucketHistogramAggregation with the boundaries [20, 30, 40]
+     * new View({
+     *   aggregation: new ExplicitBucketHistogramAggregation([20, 30, 40]),
+     *   instrumentName: 'my.instrument'
+     * })
+     */
+    constructor(viewOptions) {
+        validateViewOptions(viewOptions);
+        // Create multi-processor if attributesProcessors are defined.
+        if (viewOptions.attributesProcessors != null) {
+            this.attributesProcessor = (0, AttributesProcessor_1.createMultiAttributesProcessor)(viewOptions.attributesProcessors);
+        }
+        else {
+            this.attributesProcessor = (0, AttributesProcessor_1.createNoopAttributesProcessor)();
+        }
+        this.name = viewOptions.name;
+        this.description = viewOptions.description;
+        this.aggregation = (0, AggregationOption_1.toAggregation)(viewOptions.aggregation ?? { type: AggregationOption_1.AggregationType.DEFAULT });
+        this.instrumentSelector = new InstrumentSelector_1.InstrumentSelector({
+            name: viewOptions.instrumentName,
+            type: viewOptions.instrumentType,
+            unit: viewOptions.instrumentUnit,
+        });
+        this.meterSelector = new MeterSelector_1.MeterSelector({
+            name: viewOptions.meterName,
+            version: viewOptions.meterVersion,
+            schemaUrl: viewOptions.meterSchemaUrl,
+        });
+        this.aggregationCardinalityLimit = viewOptions.aggregationCardinalityLimit;
+    }
+}
+exports.View = View;
+//# sourceMappingURL=View.js.map
+
+/***/ }),
+
+/***/ 12731:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ViewRegistry = void 0;
+class ViewRegistry {
+    _registeredViews = [];
+    addView(view) {
+        this._registeredViews.push(view);
+    }
+    findViews(instrument, meter) {
+        const views = this._registeredViews.filter(registeredView => {
+            return (this._matchInstrument(registeredView.instrumentSelector, instrument) &&
+                this._matchMeter(registeredView.meterSelector, meter));
+        });
+        return views;
+    }
+    _matchInstrument(selector, instrument) {
+        return ((selector.getType() === undefined ||
+            instrument.type === selector.getType()) &&
+            selector.getNameFilter().match(instrument.name) &&
+            selector.getUnitFilter().match(instrument.unit));
+    }
+    _matchMeter(selector, meter) {
+        return (selector.getNameFilter().match(meter.name) &&
+            (meter.version === undefined ||
+                selector.getVersionFilter().match(meter.version)) &&
+            (meter.schemaUrl === undefined ||
+                selector.getSchemaUrlFilter().match(meter.schemaUrl)));
+    }
+}
+exports.ViewRegistry = ViewRegistry;
+//# sourceMappingURL=ViewRegistry.js.map
+
+/***/ }),
+
 /***/ 96785:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -36496,4700 +45884,6 @@ const isPromiseLike = (val) => {
 };
 exports.isPromiseLike = isPromiseLike;
 //# sourceMappingURL=utils.js.map
-
-/***/ }),
-
-/***/ 77596:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.isValidName = exports.isDescriptorCompatibleWith = exports.createInstrumentDescriptorWithView = exports.createInstrumentDescriptor = void 0;
-const api_1 = __nccwpck_require__(63914);
-const utils_1 = __nccwpck_require__(34743);
-function createInstrumentDescriptor(name, type, options) {
-    if (!isValidName(name)) {
-        api_1.diag.warn(`Invalid metric name: "${name}". The metric name should be a ASCII string with a length no greater than 255 characters.`);
-    }
-    return {
-        name,
-        type,
-        description: options?.description ?? '',
-        unit: options?.unit ?? '',
-        valueType: options?.valueType ?? api_1.ValueType.DOUBLE,
-        advice: options?.advice ?? {},
-    };
-}
-exports.createInstrumentDescriptor = createInstrumentDescriptor;
-function createInstrumentDescriptorWithView(view, instrument) {
-    return {
-        name: view.name ?? instrument.name,
-        description: view.description ?? instrument.description,
-        type: instrument.type,
-        unit: instrument.unit,
-        valueType: instrument.valueType,
-        advice: instrument.advice,
-    };
-}
-exports.createInstrumentDescriptorWithView = createInstrumentDescriptorWithView;
-function isDescriptorCompatibleWith(descriptor, otherDescriptor) {
-    // Names are case-insensitive strings.
-    return ((0, utils_1.equalsCaseInsensitive)(descriptor.name, otherDescriptor.name) &&
-        descriptor.unit === otherDescriptor.unit &&
-        descriptor.type === otherDescriptor.type &&
-        descriptor.valueType === otherDescriptor.valueType);
-}
-exports.isDescriptorCompatibleWith = isDescriptorCompatibleWith;
-// ASCII string with a length no greater than 255 characters.
-// NB: the first character counted separately from the rest.
-const NAME_REGEXP = /^[a-z][a-z0-9_.\-/]{0,254}$/i;
-function isValidName(name) {
-    return NAME_REGEXP.test(name);
-}
-exports.isValidName = isValidName;
-//# sourceMappingURL=InstrumentDescriptor.js.map
-
-/***/ }),
-
-/***/ 94824:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.isObservableInstrument = exports.ObservableUpDownCounterInstrument = exports.ObservableGaugeInstrument = exports.ObservableCounterInstrument = exports.ObservableInstrument = exports.HistogramInstrument = exports.GaugeInstrument = exports.CounterInstrument = exports.UpDownCounterInstrument = exports.SyncInstrument = void 0;
-const api_1 = __nccwpck_require__(63914);
-class SyncInstrument {
-    _writableMetricStorage;
-    _descriptor;
-    constructor(writableMetricStorage, descriptor) {
-        this._writableMetricStorage = writableMetricStorage;
-        this._descriptor = descriptor;
-    }
-    _record(value, attributes = {}, context) {
-        if (typeof value !== 'number') {
-            api_1.diag.warn(`non-number value provided to metric ${this._descriptor.name}: ${value}`);
-            return;
-        }
-        if (this._descriptor.valueType === api_1.ValueType.INT &&
-            !Number.isInteger(value)) {
-            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._descriptor.name}, ignoring the fractional digits.`);
-            value = Math.trunc(value);
-            // ignore non-finite values.
-            if (!Number.isInteger(value)) {
-                return;
-            }
-        }
-        this._writableMetricStorage.record(value, attributes, context, Date.now());
-    }
-}
-exports.SyncInstrument = SyncInstrument;
-/**
- * The class implements {@link UpDownCounter} interface.
- */
-class UpDownCounterInstrument extends SyncInstrument {
-    /**
-     * Increment value of counter by the input. Inputs may be negative.
-     */
-    add(value, attributes, ctx) {
-        this._record(value, attributes, ctx);
-    }
-}
-exports.UpDownCounterInstrument = UpDownCounterInstrument;
-/**
- * The class implements {@link Counter} interface.
- */
-class CounterInstrument extends SyncInstrument {
-    /**
-     * Increment value of counter by the input. Inputs may not be negative.
-     */
-    add(value, attributes, ctx) {
-        if (value < 0) {
-            api_1.diag.warn(`negative value provided to counter ${this._descriptor.name}: ${value}`);
-            return;
-        }
-        this._record(value, attributes, ctx);
-    }
-}
-exports.CounterInstrument = CounterInstrument;
-/**
- * The class implements {@link Gauge} interface.
- */
-class GaugeInstrument extends SyncInstrument {
-    /**
-     * Records a measurement.
-     */
-    record(value, attributes, ctx) {
-        this._record(value, attributes, ctx);
-    }
-}
-exports.GaugeInstrument = GaugeInstrument;
-/**
- * The class implements {@link Histogram} interface.
- */
-class HistogramInstrument extends SyncInstrument {
-    /**
-     * Records a measurement. Value of the measurement must not be negative.
-     */
-    record(value, attributes, ctx) {
-        if (value < 0) {
-            api_1.diag.warn(`negative value provided to histogram ${this._descriptor.name}: ${value}`);
-            return;
-        }
-        this._record(value, attributes, ctx);
-    }
-}
-exports.HistogramInstrument = HistogramInstrument;
-class ObservableInstrument {
-    /** @internal */
-    _metricStorages;
-    /** @internal */
-    _descriptor;
-    _observableRegistry;
-    constructor(descriptor, metricStorages, observableRegistry) {
-        this._descriptor = descriptor;
-        this._metricStorages = metricStorages;
-        this._observableRegistry = observableRegistry;
-    }
-    /**
-     * @see {Observable.addCallback}
-     */
-    addCallback(callback) {
-        this._observableRegistry.addCallback(callback, this);
-    }
-    /**
-     * @see {Observable.removeCallback}
-     */
-    removeCallback(callback) {
-        this._observableRegistry.removeCallback(callback, this);
-    }
-}
-exports.ObservableInstrument = ObservableInstrument;
-class ObservableCounterInstrument extends ObservableInstrument {
-}
-exports.ObservableCounterInstrument = ObservableCounterInstrument;
-class ObservableGaugeInstrument extends ObservableInstrument {
-}
-exports.ObservableGaugeInstrument = ObservableGaugeInstrument;
-class ObservableUpDownCounterInstrument extends ObservableInstrument {
-}
-exports.ObservableUpDownCounterInstrument = ObservableUpDownCounterInstrument;
-function isObservableInstrument(it) {
-    return it instanceof ObservableInstrument;
-}
-exports.isObservableInstrument = isObservableInstrument;
-//# sourceMappingURL=Instruments.js.map
-
-/***/ }),
-
-/***/ 17947:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.Meter = void 0;
-const InstrumentDescriptor_1 = __nccwpck_require__(77596);
-const Instruments_1 = __nccwpck_require__(94824);
-const MetricData_1 = __nccwpck_require__(77909);
-/**
- * This class implements the {@link IMeter} interface.
- */
-class Meter {
-    _meterSharedState;
-    constructor(meterSharedState) {
-        this._meterSharedState = meterSharedState;
-    }
-    /**
-     * Create a {@link Gauge} instrument.
-     */
-    createGauge(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.GAUGE, options);
-        const storage = this._meterSharedState.registerMetricStorage(descriptor);
-        return new Instruments_1.GaugeInstrument(storage, descriptor);
-    }
-    /**
-     * Create a {@link Histogram} instrument.
-     */
-    createHistogram(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.HISTOGRAM, options);
-        const storage = this._meterSharedState.registerMetricStorage(descriptor);
-        return new Instruments_1.HistogramInstrument(storage, descriptor);
-    }
-    /**
-     * Create a {@link Counter} instrument.
-     */
-    createCounter(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.COUNTER, options);
-        const storage = this._meterSharedState.registerMetricStorage(descriptor);
-        return new Instruments_1.CounterInstrument(storage, descriptor);
-    }
-    /**
-     * Create a {@link UpDownCounter} instrument.
-     */
-    createUpDownCounter(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.UP_DOWN_COUNTER, options);
-        const storage = this._meterSharedState.registerMetricStorage(descriptor);
-        return new Instruments_1.UpDownCounterInstrument(storage, descriptor);
-    }
-    /**
-     * Create a {@link ObservableGauge} instrument.
-     */
-    createObservableGauge(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_GAUGE, options);
-        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
-        return new Instruments_1.ObservableGaugeInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
-    }
-    /**
-     * Create a {@link ObservableCounter} instrument.
-     */
-    createObservableCounter(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_COUNTER, options);
-        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
-        return new Instruments_1.ObservableCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
-    }
-    /**
-     * Create a {@link ObservableUpDownCounter} instrument.
-     */
-    createObservableUpDownCounter(name, options) {
-        const descriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(name, MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER, options);
-        const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
-        return new Instruments_1.ObservableUpDownCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
-    }
-    /**
-     * @see {@link Meter.addBatchObservableCallback}
-     */
-    addBatchObservableCallback(callback, observables) {
-        this._meterSharedState.observableRegistry.addBatchCallback(callback, observables);
-    }
-    /**
-     * @see {@link Meter.removeBatchObservableCallback}
-     */
-    removeBatchObservableCallback(callback, observables) {
-        this._meterSharedState.observableRegistry.removeBatchCallback(callback, observables);
-    }
-}
-exports.Meter = Meter;
-//# sourceMappingURL=Meter.js.map
-
-/***/ }),
-
-/***/ 70762:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MeterProvider = void 0;
-const api_1 = __nccwpck_require__(63914);
-const resources_1 = __nccwpck_require__(75647);
-const MetricReader_1 = __nccwpck_require__(27398);
-const MeterProviderSharedState_1 = __nccwpck_require__(45936);
-const MetricCollector_1 = __nccwpck_require__(66587);
-const View_1 = __nccwpck_require__(21037);
-/**
- * This class implements the {@link MeterProvider} interface.
- */
-class MeterProvider {
-    _sharedState;
-    _shutdown = false;
-    constructor(options) {
-        this._sharedState = new MeterProviderSharedState_1.MeterProviderSharedState(options?.resource ?? (0, resources_1.defaultResource)());
-        if (options?.views != null && options.views.length > 0) {
-            for (const viewOption of options.views) {
-                this._sharedState.viewRegistry.addView(new View_1.View(viewOption));
-            }
-        }
-        if (options?.readers != null && options.readers.length > 0) {
-            for (const metricReader of options.readers) {
-                const collector = new MetricCollector_1.MetricCollector(this._sharedState, metricReader);
-                metricReader.setMetricProducer(collector);
-                this._sharedState.metricCollectors.push(collector);
-                if (options.sdkMetricsEnabled && metricReader instanceof MetricReader_1.MetricReader) {
-                    metricReader._setSelfObsMeterProvider(this);
-                }
-            }
-        }
-    }
-    /**
-     * Get a meter with the configuration of the MeterProvider.
-     */
-    getMeter(name, version = '', options = {}) {
-        // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/sdk.md#meter-creation
-        if (this._shutdown) {
-            api_1.diag.warn('A shutdown MeterProvider cannot provide a Meter');
-            return (0, api_1.createNoopMeter)();
-        }
-        return this._sharedState.getMeterSharedState({
-            name,
-            version,
-            schemaUrl: options.schemaUrl,
-        }).meter;
-    }
-    /**
-     * Shut down the MeterProvider and all registered
-     * MetricReaders.
-     *
-     * Returns a promise which is resolved when all flushes are complete.
-     */
-    async shutdown(options) {
-        if (this._shutdown) {
-            api_1.diag.warn('shutdown may only be called once per MeterProvider');
-            return;
-        }
-        this._shutdown = true;
-        await Promise.all(this._sharedState.metricCollectors.map(collector => {
-            return collector.shutdown(options);
-        }));
-    }
-    /**
-     * Notifies all registered MetricReaders to flush any buffered data.
-     *
-     * Returns a promise which is resolved when all flushes are complete.
-     */
-    async forceFlush(options) {
-        // do not flush after shutdown
-        if (this._shutdown) {
-            api_1.diag.warn('invalid attempt to force flush after MeterProvider shutdown');
-            return;
-        }
-        await Promise.all(this._sharedState.metricCollectors.map(collector => {
-            return collector.forceFlush(options);
-        }));
-    }
-}
-exports.MeterProvider = MeterProvider;
-//# sourceMappingURL=MeterProvider.js.map
-
-/***/ }),
-
-/***/ 61504:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.BatchObservableResultImpl = exports.ObservableResultImpl = void 0;
-const api_1 = __nccwpck_require__(63914);
-const HashMap_1 = __nccwpck_require__(17478);
-const Instruments_1 = __nccwpck_require__(94824);
-/**
- * The class implements {@link ObservableResult} interface.
- */
-class ObservableResultImpl {
-    /**
-     * @internal
-     */
-    _buffer = new HashMap_1.AttributeHashMap();
-    _instrumentName;
-    _valueType;
-    constructor(instrumentName, valueType) {
-        this._instrumentName = instrumentName;
-        this._valueType = valueType;
-    }
-    /**
-     * Observe a measurement of the value associated with the given attributes.
-     */
-    observe(value, attributes = {}) {
-        if (typeof value !== 'number') {
-            api_1.diag.warn(`non-number value provided to metric ${this._instrumentName}: ${value}`);
-            return;
-        }
-        if (this._valueType === api_1.ValueType.INT && !Number.isInteger(value)) {
-            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${this._instrumentName}, ignoring the fractional digits.`);
-            value = Math.trunc(value);
-            // ignore non-finite values.
-            if (!Number.isInteger(value)) {
-                return;
-            }
-        }
-        this._buffer.set(attributes, value);
-    }
-}
-exports.ObservableResultImpl = ObservableResultImpl;
-/**
- * The class implements {@link BatchObservableCallback} interface.
- */
-class BatchObservableResultImpl {
-    /**
-     * @internal
-     */
-    _buffer = new Map();
-    /**
-     * Observe a measurement of the value associated with the given attributes.
-     */
-    observe(metric, value, attributes = {}) {
-        if (!(0, Instruments_1.isObservableInstrument)(metric)) {
-            return;
-        }
-        let map = this._buffer.get(metric);
-        if (map == null) {
-            map = new HashMap_1.AttributeHashMap();
-            this._buffer.set(metric, map);
-        }
-        if (typeof value !== 'number') {
-            api_1.diag.warn(`non-number value provided to metric ${metric._descriptor.name}: ${value}`);
-            return;
-        }
-        if (metric._descriptor.valueType === api_1.ValueType.INT &&
-            !Number.isInteger(value)) {
-            api_1.diag.warn(`INT value type cannot accept a floating-point value for ${metric._descriptor.name}, ignoring the fractional digits.`);
-            value = Math.trunc(value);
-            // ignore non-finite values.
-            if (!Number.isInteger(value)) {
-                return;
-            }
-        }
-        map.set(attributes, value);
-    }
-}
-exports.BatchObservableResultImpl = BatchObservableResultImpl;
-//# sourceMappingURL=ObservableResult.js.map
-
-/***/ }),
-
-/***/ 96901:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DropAggregator = void 0;
-const types_1 = __nccwpck_require__(26599);
-/** Basic aggregator for None which keeps no recorded value. */
-class DropAggregator {
-    kind = types_1.AggregatorKind.DROP;
-    createAccumulation() {
-        return undefined;
-    }
-    merge(_previous, _delta) {
-        return undefined;
-    }
-    diff(_previous, _current) {
-        return undefined;
-    }
-    toMetricData(_descriptor, _aggregationTemporality, _accumulationByAttributes, _endTime) {
-        return undefined;
-    }
-}
-exports.DropAggregator = DropAggregator;
-//# sourceMappingURL=Drop.js.map
-
-/***/ }),
-
-/***/ 67483:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = void 0;
-const types_1 = __nccwpck_require__(26599);
-const MetricData_1 = __nccwpck_require__(77909);
-const api_1 = __nccwpck_require__(63914);
-const Buckets_1 = __nccwpck_require__(95546);
-const getMapping_1 = __nccwpck_require__(17512);
-const util_1 = __nccwpck_require__(82661);
-// HighLow is a utility class used for computing a common scale for
-// two exponential histogram accumulations
-class HighLow {
-    static combine(h1, h2) {
-        return new HighLow(Math.min(h1.low, h2.low), Math.max(h1.high, h2.high));
-    }
-    low;
-    high;
-    constructor(low, high) {
-        this.low = low;
-        this.high = high;
-    }
-}
-const MAX_SCALE = 20;
-const DEFAULT_MAX_SIZE = 160;
-const MIN_MAX_SIZE = 2;
-class ExponentialHistogramAccumulation {
-    startTime;
-    _maxSize;
-    _recordMinMax;
-    _sum;
-    _count;
-    _zeroCount;
-    _min;
-    _max;
-    _positive;
-    _negative;
-    _mapping;
-    constructor(startTime, maxSize = DEFAULT_MAX_SIZE, recordMinMax = true, sum = 0, count = 0, zeroCount = 0, min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY, positive = new Buckets_1.Buckets(), negative = new Buckets_1.Buckets(), mapping = (0, getMapping_1.getMapping)(MAX_SCALE)) {
-        this.startTime = startTime;
-        this._maxSize = maxSize;
-        this._recordMinMax = recordMinMax;
-        this._sum = sum;
-        this._count = count;
-        this._zeroCount = zeroCount;
-        this._min = min;
-        this._max = max;
-        this._positive = positive;
-        this._negative = negative;
-        this._mapping = mapping;
-        if (this._maxSize < MIN_MAX_SIZE) {
-            api_1.diag.warn(`Exponential Histogram Max Size set to ${this._maxSize}, \
-                changing to the minimum size of: ${MIN_MAX_SIZE}`);
-            this._maxSize = MIN_MAX_SIZE;
-        }
-    }
-    /**
-     * record updates a histogram with a single count
-     * @param {Number} value
-     */
-    record(value) {
-        this.updateByIncrement(value, 1);
-    }
-    /**
-     * Sets the start time for this accumulation
-     * @param {HrTime} startTime
-     */
-    setStartTime(startTime) {
-        this.startTime = startTime;
-    }
-    /**
-     * Returns the datapoint representation of this accumulation
-     * @param {HrTime} startTime
-     */
-    toPointValue() {
-        return {
-            hasMinMax: this._recordMinMax,
-            min: this.min,
-            max: this.max,
-            sum: this.sum,
-            positive: {
-                offset: this.positive.offset,
-                bucketCounts: this.positive.counts(),
-            },
-            negative: {
-                offset: this.negative.offset,
-                bucketCounts: this.negative.counts(),
-            },
-            count: this.count,
-            scale: this.scale,
-            zeroCount: this.zeroCount,
-        };
-    }
-    /**
-     * @returns {Number} The sum of values recorded by this accumulation
-     */
-    get sum() {
-        return this._sum;
-    }
-    /**
-     * @returns {Number} The minimum value recorded by this accumulation
-     */
-    get min() {
-        return this._min;
-    }
-    /**
-     * @returns {Number} The maximum value recorded by this accumulation
-     */
-    get max() {
-        return this._max;
-    }
-    /**
-     * @returns {Number} The count of values recorded by this accumulation
-     */
-    get count() {
-        return this._count;
-    }
-    /**
-     * @returns {Number} The number of 0 values recorded by this accumulation
-     */
-    get zeroCount() {
-        return this._zeroCount;
-    }
-    /**
-     * @returns {Number} The scale used by this accumulation
-     */
-    get scale() {
-        if (this._count === this._zeroCount) {
-            // all zeros! scale doesn't matter, use zero
-            return 0;
-        }
-        return this._mapping.scale;
-    }
-    /**
-     * positive holds the positive values
-     * @returns {Buckets}
-     */
-    get positive() {
-        return this._positive;
-    }
-    /**
-     * negative holds the negative values by their absolute value
-     * @returns {Buckets}
-     */
-    get negative() {
-        return this._negative;
-    }
-    /**
-     * updateByIncr supports updating a histogram with a non-negative
-     * increment.
-     * @param value
-     * @param increment
-     */
-    updateByIncrement(value, increment) {
-        // Drop NaN and ±Infinity: they belong in no bucket, are not zero, and would
-        // corrupt sum/min/max.
-        if (!Number.isFinite(value)) {
-            return;
-        }
-        if (value > this._max) {
-            this._max = value;
-        }
-        if (value < this._min) {
-            this._min = value;
-        }
-        this._count += increment;
-        if (value === 0) {
-            this._zeroCount += increment;
-            return;
-        }
-        this._sum += value * increment;
-        if (value > 0) {
-            this._updateBuckets(this._positive, value, increment);
-        }
-        else {
-            this._updateBuckets(this._negative, -value, increment);
-        }
-    }
-    /**
-     * merge combines data from previous value into self
-     * @param {ExponentialHistogramAccumulation} previous
-     */
-    merge(previous) {
-        if (this._count === 0) {
-            this._min = previous.min;
-            this._max = previous.max;
-        }
-        else if (previous.count !== 0) {
-            if (previous.min < this.min) {
-                this._min = previous.min;
-            }
-            if (previous.max > this.max) {
-                this._max = previous.max;
-            }
-        }
-        this.startTime = previous.startTime;
-        this._sum += previous.sum;
-        this._count += previous.count;
-        this._zeroCount += previous.zeroCount;
-        const minScale = this._minScale(previous);
-        this._downscale(this.scale - minScale);
-        this._mergeBuckets(this.positive, previous, previous.positive, minScale);
-        this._mergeBuckets(this.negative, previous, previous.negative, minScale);
-    }
-    /**
-     * diff subtracts other from self
-     * @param {ExponentialHistogramAccumulation} other
-     */
-    diff(other) {
-        this._min = Infinity;
-        this._max = -Infinity;
-        this._sum -= other.sum;
-        this._count -= other.count;
-        this._zeroCount -= other.zeroCount;
-        const minScale = this._minScale(other);
-        this._downscale(this.scale - minScale);
-        this._diffBuckets(this.positive, other, other.positive, minScale);
-        this._diffBuckets(this.negative, other, other.negative, minScale);
-    }
-    /**
-     * clone returns a deep copy of self
-     * @returns {ExponentialHistogramAccumulation}
-     */
-    clone() {
-        return new ExponentialHistogramAccumulation(this.startTime, this._maxSize, this._recordMinMax, this._sum, this._count, this._zeroCount, this._min, this._max, this.positive.clone(), this.negative.clone(), this._mapping);
-    }
-    /**
-     * _updateBuckets maps the incoming value to a bucket index for the current
-     * scale. If the bucket index is outside of the range of the backing array,
-     * it will rescale the backing array and update the mapping for the new scale.
-     */
-    _updateBuckets(buckets, value, increment) {
-        let index = this._mapping.mapToIndex(value);
-        // rescale the mapping if needed
-        let rescalingNeeded = false;
-        let high = 0;
-        let low = 0;
-        if (buckets.length === 0) {
-            buckets.indexStart = index;
-            buckets.indexEnd = buckets.indexStart;
-            buckets.indexBase = buckets.indexStart;
-        }
-        else if (index < buckets.indexStart &&
-            buckets.indexEnd - index >= this._maxSize) {
-            rescalingNeeded = true;
-            low = index;
-            high = buckets.indexEnd;
-        }
-        else if (index > buckets.indexEnd &&
-            index - buckets.indexStart >= this._maxSize) {
-            rescalingNeeded = true;
-            low = buckets.indexStart;
-            high = index;
-        }
-        // rescale and compute index at new scale
-        if (rescalingNeeded) {
-            const change = this._changeScale(high, low);
-            this._downscale(change);
-            index = this._mapping.mapToIndex(value);
-        }
-        this._incrementIndexBy(buckets, index, increment);
-    }
-    /**
-     * _incrementIndexBy increments the count of the bucket specified by `index`.
-     * If the index is outside of the range [buckets.indexStart, buckets.indexEnd]
-     * the boundaries of the backing array will be adjusted and more buckets will
-     * be added if needed.
-     */
-    _incrementIndexBy(buckets, index, increment) {
-        if (increment === 0) {
-            // nothing to do for a zero increment, can happen during a merge operation
-            return;
-        }
-        if (buckets.length === 0) {
-            buckets.indexStart = buckets.indexEnd = buckets.indexBase = index;
-        }
-        if (index < buckets.indexStart) {
-            const span = buckets.indexEnd - index;
-            if (span >= buckets.backing.length) {
-                this._grow(buckets, span + 1);
-            }
-            buckets.indexStart = index;
-        }
-        else if (index > buckets.indexEnd) {
-            const span = index - buckets.indexStart;
-            if (span >= buckets.backing.length) {
-                this._grow(buckets, span + 1);
-            }
-            buckets.indexEnd = index;
-        }
-        let bucketIndex = index - buckets.indexBase;
-        if (bucketIndex < 0) {
-            bucketIndex += buckets.backing.length;
-        }
-        buckets.incrementBucket(bucketIndex, increment);
-    }
-    /**
-     * grow resizes the backing array by doubling in size up to maxSize.
-     * This extends the array with a bunch of zeros and copies the
-     * existing counts to the same position.
-     */
-    _grow(buckets, needed) {
-        const size = buckets.backing.length;
-        const bias = buckets.indexBase - buckets.indexStart;
-        const oldPositiveLimit = size - bias;
-        let newSize = (0, util_1.nextGreaterSquare)(needed);
-        if (newSize > this._maxSize) {
-            newSize = this._maxSize;
-        }
-        const newPositiveLimit = newSize - bias;
-        buckets.backing.growTo(newSize, oldPositiveLimit, newPositiveLimit);
-    }
-    /**
-     * _changeScale computes how much downscaling is needed by shifting the
-     * high and low values until they are separated by no more than size.
-     */
-    _changeScale(high, low) {
-        let change = 0;
-        while (high - low >= this._maxSize) {
-            high >>= 1;
-            low >>= 1;
-            change++;
-        }
-        return change;
-    }
-    /**
-     * _downscale subtracts `change` from the current mapping scale.
-     */
-    _downscale(change) {
-        if (change === 0) {
-            return;
-        }
-        if (change < 0) {
-            // Note: this should be impossible. If we get here it's because
-            // there is a bug in the implementation.
-            throw new Error(`impossible change of scale: ${this.scale}`);
-        }
-        const newScale = this._mapping.scale - change;
-        this._positive.downscale(change);
-        this._negative.downscale(change);
-        this._mapping = (0, getMapping_1.getMapping)(newScale);
-    }
-    /**
-     * _minScale is used by diff and merge to compute an ideal combined scale
-     */
-    _minScale(other) {
-        const minScale = Math.min(this.scale, other.scale);
-        const highLowPos = HighLow.combine(this._highLowAtScale(this.positive, this.scale, minScale), this._highLowAtScale(other.positive, other.scale, minScale));
-        const highLowNeg = HighLow.combine(this._highLowAtScale(this.negative, this.scale, minScale), this._highLowAtScale(other.negative, other.scale, minScale));
-        return Math.min(minScale - this._changeScale(highLowPos.high, highLowPos.low), minScale - this._changeScale(highLowNeg.high, highLowNeg.low));
-    }
-    /**
-     * _highLowAtScale is used by diff and merge to compute an ideal combined scale.
-     */
-    _highLowAtScale(buckets, currentScale, newScale) {
-        if (buckets.length === 0) {
-            return new HighLow(0, -1);
-        }
-        const shift = currentScale - newScale;
-        return new HighLow(buckets.indexStart >> shift, buckets.indexEnd >> shift);
-    }
-    /**
-     * _mergeBuckets translates index values from another histogram and
-     * adds the values into the corresponding buckets of this histogram.
-     */
-    _mergeBuckets(ours, other, theirs, scale) {
-        const theirOffset = theirs.offset;
-        const theirChange = other.scale - scale;
-        for (let i = 0; i < theirs.length; i++) {
-            this._incrementIndexBy(ours, (theirOffset + i) >> theirChange, theirs.at(i));
-        }
-    }
-    /**
-     * _diffBuckets translates index values from another histogram and
-     * subtracts the values in the corresponding buckets of this histogram.
-     */
-    _diffBuckets(ours, other, theirs, scale) {
-        const theirOffset = theirs.offset;
-        const theirChange = other.scale - scale;
-        for (let i = 0; i < theirs.length; i++) {
-            const ourIndex = (theirOffset + i) >> theirChange;
-            let bucketIndex = ourIndex - ours.indexBase;
-            if (bucketIndex < 0) {
-                bucketIndex += ours.backing.length;
-            }
-            ours.decrementBucket(bucketIndex, theirs.at(i));
-        }
-        ours.trim();
-    }
-}
-exports.ExponentialHistogramAccumulation = ExponentialHistogramAccumulation;
-/**
- * Aggregator for ExponentialHistogramAccumulations
- */
-class ExponentialHistogramAggregator {
-    kind = types_1.AggregatorKind.EXPONENTIAL_HISTOGRAM;
-    _maxSize;
-    _recordMinMax;
-    /**
-     * @param _maxSize Maximum number of buckets for each of the positive
-     *    and negative ranges, exclusive of the zero-bucket.
-     * @param _recordMinMax If set to true, min and max will be recorded.
-     *    Otherwise, min and max will not be recorded.
-     */
-    constructor(maxSize, recordMinMax) {
-        this._maxSize = maxSize;
-        this._recordMinMax = recordMinMax;
-    }
-    createAccumulation(startTime) {
-        return new ExponentialHistogramAccumulation(startTime, this._maxSize, this._recordMinMax);
-    }
-    /**
-     * Return the result of the merge of two exponential histogram accumulations.
-     */
-    merge(previous, delta) {
-        const result = delta.clone();
-        result.merge(previous);
-        return result;
-    }
-    /**
-     * Returns a new DELTA aggregation by comparing two cumulative measurements.
-     */
-    diff(previous, current) {
-        const result = current.clone();
-        result.diff(previous);
-        return result;
-    }
-    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
-        return {
-            descriptor,
-            aggregationTemporality,
-            dataPointType: MetricData_1.DataPointType.EXPONENTIAL_HISTOGRAM,
-            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
-                const pointValue = accumulation.toPointValue();
-                // determine if instrument allows negative values.
-                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
-                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
-                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
-                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
-                return {
-                    attributes,
-                    startTime: accumulation.startTime,
-                    endTime,
-                    value: {
-                        min: pointValue.hasMinMax ? pointValue.min : undefined,
-                        max: pointValue.hasMinMax ? pointValue.max : undefined,
-                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
-                        positive: {
-                            offset: pointValue.positive.offset,
-                            bucketCounts: pointValue.positive.bucketCounts,
-                        },
-                        negative: {
-                            offset: pointValue.negative.offset,
-                            bucketCounts: pointValue.negative.bucketCounts,
-                        },
-                        count: pointValue.count,
-                        scale: pointValue.scale,
-                        zeroCount: pointValue.zeroCount,
-                    },
-                };
-            }),
-        };
-    }
-}
-exports.ExponentialHistogramAggregator = ExponentialHistogramAggregator;
-//# sourceMappingURL=ExponentialHistogram.js.map
-
-/***/ }),
-
-/***/ 51832:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.HistogramAggregator = exports.HistogramAccumulation = void 0;
-const types_1 = __nccwpck_require__(26599);
-const MetricData_1 = __nccwpck_require__(77909);
-const utils_1 = __nccwpck_require__(34743);
-function createNewEmptyCheckpoint(boundaries) {
-    const counts = boundaries.map(() => 0);
-    counts.push(0);
-    return {
-        buckets: {
-            boundaries,
-            counts,
-        },
-        sum: 0,
-        count: 0,
-        hasMinMax: false,
-        min: Infinity,
-        max: -Infinity,
-    };
-}
-class HistogramAccumulation {
-    startTime;
-    _boundaries;
-    _recordMinMax;
-    _current;
-    constructor(startTime, boundaries, recordMinMax = true, current = createNewEmptyCheckpoint(boundaries)) {
-        this.startTime = startTime;
-        this._boundaries = boundaries;
-        this._recordMinMax = recordMinMax;
-        this._current = current;
-    }
-    record(value) {
-        // NaN does not fall into any bucket, is not zero and should not be counted,
-        // NaN is never greater than max nor less than min, therefore return as there's nothing for us to do.
-        if (Number.isNaN(value)) {
-            return;
-        }
-        this._current.count += 1;
-        this._current.sum += value;
-        if (this._recordMinMax) {
-            this._current.min = Math.min(value, this._current.min);
-            this._current.max = Math.max(value, this._current.max);
-            this._current.hasMinMax = true;
-        }
-        const idx = (0, utils_1.binarySearchUB)(this._boundaries, value);
-        this._current.buckets.counts[idx] += 1;
-    }
-    setStartTime(startTime) {
-        this.startTime = startTime;
-    }
-    toPointValue() {
-        return this._current;
-    }
-}
-exports.HistogramAccumulation = HistogramAccumulation;
-/**
- * Basic aggregator which observes events and counts them in pre-defined buckets
- * and provides the total sum and count of all observations.
- */
-class HistogramAggregator {
-    kind = types_1.AggregatorKind.HISTOGRAM;
-    _boundaries;
-    _recordMinMax;
-    /**
-     * @param _boundaries sorted upper bounds of recorded values.
-     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
-     */
-    constructor(boundaries, recordMinMax) {
-        this._boundaries = boundaries;
-        this._recordMinMax = recordMinMax;
-    }
-    createAccumulation(startTime) {
-        return new HistogramAccumulation(startTime, this._boundaries, this._recordMinMax);
-    }
-    /**
-     * Return the result of the merge of two histogram accumulations. As long as one Aggregator
-     * instance produces all Accumulations with constant boundaries we don't need to worry about
-     * merging accumulations with different boundaries.
-     */
-    merge(previous, delta) {
-        const previousValue = previous.toPointValue();
-        const deltaValue = delta.toPointValue();
-        const previousCounts = previousValue.buckets.counts;
-        const deltaCounts = deltaValue.buckets.counts;
-        const mergedCounts = new Array(previousCounts.length);
-        for (let idx = 0; idx < previousCounts.length; idx++) {
-            mergedCounts[idx] = previousCounts[idx] + deltaCounts[idx];
-        }
-        let min = Infinity;
-        let max = -Infinity;
-        if (this._recordMinMax) {
-            if (previousValue.hasMinMax && deltaValue.hasMinMax) {
-                min = Math.min(previousValue.min, deltaValue.min);
-                max = Math.max(previousValue.max, deltaValue.max);
-            }
-            else if (previousValue.hasMinMax) {
-                min = previousValue.min;
-                max = previousValue.max;
-            }
-            else if (deltaValue.hasMinMax) {
-                min = deltaValue.min;
-                max = deltaValue.max;
-            }
-        }
-        return new HistogramAccumulation(previous.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
-            buckets: {
-                boundaries: previousValue.buckets.boundaries,
-                counts: mergedCounts,
-            },
-            count: previousValue.count + deltaValue.count,
-            sum: previousValue.sum + deltaValue.sum,
-            hasMinMax: this._recordMinMax &&
-                (previousValue.hasMinMax || deltaValue.hasMinMax),
-            min: min,
-            max: max,
-        });
-    }
-    /**
-     * Returns a new DELTA aggregation by comparing two cumulative measurements.
-     */
-    diff(previous, current) {
-        const previousValue = previous.toPointValue();
-        const currentValue = current.toPointValue();
-        const previousCounts = previousValue.buckets.counts;
-        const currentCounts = currentValue.buckets.counts;
-        const diffedCounts = new Array(previousCounts.length);
-        for (let idx = 0; idx < previousCounts.length; idx++) {
-            diffedCounts[idx] = currentCounts[idx] - previousCounts[idx];
-        }
-        return new HistogramAccumulation(current.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
-            buckets: {
-                boundaries: previousValue.buckets.boundaries,
-                counts: diffedCounts,
-            },
-            count: currentValue.count - previousValue.count,
-            sum: currentValue.sum - previousValue.sum,
-            hasMinMax: false,
-            min: Infinity,
-            max: -Infinity,
-        });
-    }
-    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
-        return {
-            descriptor,
-            aggregationTemporality,
-            dataPointType: MetricData_1.DataPointType.HISTOGRAM,
-            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
-                const pointValue = accumulation.toPointValue();
-                // determine if instrument allows negative values.
-                const allowsNegativeValues = descriptor.type === MetricData_1.InstrumentType.GAUGE ||
-                    descriptor.type === MetricData_1.InstrumentType.UP_DOWN_COUNTER ||
-                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_GAUGE ||
-                    descriptor.type === MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER;
-                return {
-                    attributes,
-                    startTime: accumulation.startTime,
-                    endTime,
-                    value: {
-                        min: pointValue.hasMinMax ? pointValue.min : undefined,
-                        max: pointValue.hasMinMax ? pointValue.max : undefined,
-                        sum: !allowsNegativeValues ? pointValue.sum : undefined,
-                        buckets: pointValue.buckets,
-                        count: pointValue.count,
-                    },
-                };
-            }),
-        };
-    }
-}
-exports.HistogramAggregator = HistogramAggregator;
-//# sourceMappingURL=Histogram.js.map
-
-/***/ }),
-
-/***/ 45967:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.LastValueAggregator = exports.LastValueAccumulation = void 0;
-const types_1 = __nccwpck_require__(26599);
-const core_1 = __nccwpck_require__(24637);
-const MetricData_1 = __nccwpck_require__(77909);
-class LastValueAccumulation {
-    startTime;
-    _current;
-    sampleTime;
-    constructor(startTime, current = 0, sampleTime = [0, 0]) {
-        this.startTime = startTime;
-        this._current = current;
-        this.sampleTime = sampleTime;
-    }
-    record(value) {
-        this._current = value;
-        this.sampleTime = (0, core_1.millisToHrTime)(Date.now());
-    }
-    setStartTime(startTime) {
-        this.startTime = startTime;
-    }
-    toPointValue() {
-        return this._current;
-    }
-}
-exports.LastValueAccumulation = LastValueAccumulation;
-/** Basic aggregator which calculates a LastValue from individual measurements. */
-class LastValueAggregator {
-    kind = types_1.AggregatorKind.LAST_VALUE;
-    createAccumulation(startTime) {
-        return new LastValueAccumulation(startTime);
-    }
-    /**
-     * Returns the result of the merge of the given accumulations.
-     *
-     * Return the newly captured (delta) accumulation for LastValueAggregator.
-     */
-    merge(previous, delta) {
-        // nanoseconds may lose precisions.
-        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(delta.sampleTime) >=
-            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
-            ? delta
-            : previous;
-        return new LastValueAccumulation(previous.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
-    }
-    /**
-     * Returns a new DELTA aggregation by comparing two cumulative measurements.
-     *
-     * A delta aggregation is not meaningful to LastValueAggregator, just return
-     * the newly captured (delta) accumulation for LastValueAggregator.
-     */
-    diff(previous, current) {
-        // nanoseconds may lose precisions.
-        const latestAccumulation = (0, core_1.hrTimeToMicroseconds)(current.sampleTime) >=
-            (0, core_1.hrTimeToMicroseconds)(previous.sampleTime)
-            ? current
-            : previous;
-        return new LastValueAccumulation(current.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
-    }
-    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
-        return {
-            descriptor,
-            aggregationTemporality,
-            dataPointType: MetricData_1.DataPointType.GAUGE,
-            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
-                return {
-                    attributes,
-                    startTime: accumulation.startTime,
-                    endTime,
-                    value: accumulation.toPointValue(),
-                };
-            }),
-        };
-    }
-}
-exports.LastValueAggregator = LastValueAggregator;
-//# sourceMappingURL=LastValue.js.map
-
-/***/ }),
-
-/***/ 92305:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.SumAggregator = exports.SumAccumulation = void 0;
-const types_1 = __nccwpck_require__(26599);
-const MetricData_1 = __nccwpck_require__(77909);
-class SumAccumulation {
-    startTime;
-    monotonic;
-    _current;
-    reset;
-    constructor(startTime, monotonic, current = 0, reset = false) {
-        this.startTime = startTime;
-        this.monotonic = monotonic;
-        this._current = current;
-        this.reset = reset;
-    }
-    record(value) {
-        if (this.monotonic && value < 0) {
-            return;
-        }
-        this._current += value;
-    }
-    setStartTime(startTime) {
-        this.startTime = startTime;
-    }
-    toPointValue() {
-        return this._current;
-    }
-}
-exports.SumAccumulation = SumAccumulation;
-/** Basic aggregator which calculates a Sum from individual measurements. */
-class SumAggregator {
-    kind = types_1.AggregatorKind.SUM;
-    monotonic;
-    constructor(monotonic) {
-        this.monotonic = monotonic;
-    }
-    createAccumulation(startTime) {
-        return new SumAccumulation(startTime, this.monotonic);
-    }
-    /**
-     * Returns the result of the merge of the given accumulations.
-     */
-    merge(previous, delta) {
-        const prevPv = previous.toPointValue();
-        const deltaPv = delta.toPointValue();
-        if (delta.reset) {
-            return new SumAccumulation(delta.startTime, this.monotonic, deltaPv, delta.reset);
-        }
-        return new SumAccumulation(previous.startTime, this.monotonic, prevPv + deltaPv);
-    }
-    /**
-     * Returns a new DELTA aggregation by comparing two cumulative measurements.
-     */
-    diff(previous, current) {
-        const prevPv = previous.toPointValue();
-        const currPv = current.toPointValue();
-        /**
-         * If the SumAggregator is a monotonic one and the previous point value is
-         * greater than the current one, a reset is deemed to be happened.
-         * Return the current point value to prevent the value from been reset.
-         */
-        if (this.monotonic && prevPv > currPv) {
-            return new SumAccumulation(current.startTime, this.monotonic, currPv, true);
-        }
-        return new SumAccumulation(current.startTime, this.monotonic, currPv - prevPv);
-    }
-    toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
-        return {
-            descriptor,
-            aggregationTemporality,
-            dataPointType: MetricData_1.DataPointType.SUM,
-            dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
-                return {
-                    attributes,
-                    startTime: accumulation.startTime,
-                    endTime,
-                    value: accumulation.toPointValue(),
-                };
-            }),
-            isMonotonic: this.monotonic,
-        };
-    }
-}
-exports.SumAggregator = SumAggregator;
-//# sourceMappingURL=Sum.js.map
-
-/***/ }),
-
-/***/ 95546:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.Buckets = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-class Buckets {
-    backing;
-    indexBase;
-    indexStart;
-    indexEnd;
-    /**
-     * The term index refers to the number of the exponential histogram bucket
-     * used to determine its boundaries. The lower boundary of a bucket is
-     * determined by base ** index and the upper boundary of a bucket is
-     * determined by base ** (index + 1). index values are signed to account
-     * for values less than or equal to 1.
-     *
-     * indexBase is the index of the 0th position in the
-     * backing array, i.e., backing[0] is the count
-     * in the bucket with index `indexBase`.
-     *
-     * indexStart is the smallest index value represented
-     * in the backing array.
-     *
-     * indexEnd is the largest index value represented in
-     * the backing array.
-     */
-    constructor(backing = new BucketsBacking(), indexBase = 0, indexStart = 0, indexEnd = 0) {
-        this.backing = backing;
-        this.indexBase = indexBase;
-        this.indexStart = indexStart;
-        this.indexEnd = indexEnd;
-    }
-    /**
-     * Offset is the bucket index of the smallest entry in the counts array
-     * @returns {number}
-     */
-    get offset() {
-        return this.indexStart;
-    }
-    /**
-     * Buckets is a view into the backing array.
-     * @returns {number}
-     */
-    get length() {
-        if (this.backing.length === 0) {
-            return 0;
-        }
-        if (this.indexEnd === this.indexStart && this.at(0) === 0) {
-            return 0;
-        }
-        return this.indexEnd - this.indexStart + 1;
-    }
-    /**
-     * An array of counts, where count[i] carries the count
-     * of the bucket at index (offset+i).  count[i] is the count of
-     * values greater than base^(offset+i) and less than or equal to
-     * base^(offset+i+1).
-     * @returns {number} The logical counts based on the backing array
-     */
-    counts() {
-        return Array.from({ length: this.length }, (_, i) => this.at(i));
-    }
-    /**
-     * At returns the count of the bucket at a position in the logical
-     * array of counts.
-     * @param position
-     * @returns {number}
-     */
-    at(position) {
-        const bias = this.indexBase - this.indexStart;
-        if (position < bias) {
-            position += this.backing.length;
-        }
-        position -= bias;
-        return this.backing.countAt(position);
-    }
-    /**
-     * incrementBucket increments the backing array index by `increment`
-     * @param bucketIndex
-     * @param increment
-     */
-    incrementBucket(bucketIndex, increment) {
-        this.backing.increment(bucketIndex, increment);
-    }
-    /**
-     * decrementBucket decrements the backing array index by `decrement`
-     * if decrement is greater than the current value, it's set to 0.
-     * @param bucketIndex
-     * @param decrement
-     */
-    decrementBucket(bucketIndex, decrement) {
-        this.backing.decrement(bucketIndex, decrement);
-    }
-    /**
-     * trim removes leading and / or trailing zero buckets (which can occur
-     * after diffing two histos) and rotates the backing array so that the
-     * smallest non-zero index is in the 0th position of the backing array
-     */
-    trim() {
-        for (let i = 0; i < this.length; i++) {
-            if (this.at(i) !== 0) {
-                this.indexStart += i;
-                break;
-            }
-            else if (i === this.length - 1) {
-                //the entire array is zeroed out
-                this.indexStart = this.indexEnd = this.indexBase = 0;
-                return;
-            }
-        }
-        for (let i = this.length - 1; i >= 0; i--) {
-            if (this.at(i) !== 0) {
-                this.indexEnd -= this.length - i - 1;
-                break;
-            }
-        }
-        this._rotate();
-    }
-    /**
-     * downscale first rotates, then collapses 2**`by`-to-1 buckets.
-     * @param by
-     */
-    downscale(by) {
-        this._rotate();
-        const size = 1 + this.indexEnd - this.indexStart;
-        const each = 1 << by;
-        let inpos = 0;
-        let outpos = 0;
-        for (let pos = this.indexStart; pos <= this.indexEnd;) {
-            let mod = pos % each;
-            if (mod < 0) {
-                mod += each;
-            }
-            for (let i = mod; i < each && inpos < size; i++) {
-                this._relocateBucket(outpos, inpos);
-                inpos++;
-                pos++;
-            }
-            outpos++;
-        }
-        this.indexStart >>= by;
-        this.indexEnd >>= by;
-        this.indexBase = this.indexStart;
-    }
-    /**
-     * Clone returns a deep copy of Buckets
-     * @returns {Buckets}
-     */
-    clone() {
-        return new Buckets(this.backing.clone(), this.indexBase, this.indexStart, this.indexEnd);
-    }
-    /**
-     * _rotate shifts the backing array contents so that indexStart ==
-     * indexBase to simplify the downscale logic.
-     */
-    _rotate() {
-        const bias = this.indexBase - this.indexStart;
-        if (bias === 0) {
-            return;
-        }
-        else if (bias > 0) {
-            this.backing.reverse(0, this.backing.length);
-            this.backing.reverse(0, bias);
-            this.backing.reverse(bias, this.backing.length);
-        }
-        else {
-            // negative bias, this can happen when diffing two histograms
-            this.backing.reverse(0, this.backing.length);
-            this.backing.reverse(0, this.backing.length + bias);
-        }
-        this.indexBase = this.indexStart;
-    }
-    /**
-     * _relocateBucket adds the count in counts[src] to counts[dest] and
-     * resets count[src] to zero.
-     */
-    _relocateBucket(dest, src) {
-        if (dest === src) {
-            return;
-        }
-        this.incrementBucket(dest, this.backing.emptyBucket(src));
-    }
-}
-exports.Buckets = Buckets;
-/**
- * BucketsBacking holds the raw buckets and some utility methods to
- * manage them.
- */
-class BucketsBacking {
-    _counts;
-    constructor(counts = [0]) {
-        this._counts = counts;
-    }
-    /**
-     * length returns the physical size of the backing array, which
-     * is >= buckets.length()
-     */
-    get length() {
-        return this._counts.length;
-    }
-    /**
-     * countAt returns the count in a specific bucket
-     */
-    countAt(pos) {
-        return this._counts[pos];
-    }
-    /**
-     * growTo grows a backing array and copies old entries
-     * into their correct new positions.
-     */
-    growTo(newSize, oldPositiveLimit, newPositiveLimit) {
-        const tmp = new Array(newSize).fill(0);
-        tmp.splice(newPositiveLimit, this._counts.length - oldPositiveLimit, ...this._counts.slice(oldPositiveLimit));
-        tmp.splice(0, oldPositiveLimit, ...this._counts.slice(0, oldPositiveLimit));
-        this._counts = tmp;
-    }
-    /**
-     * reverse the items in the backing array in the range [from, limit).
-     */
-    reverse(from, limit) {
-        const num = Math.floor((from + limit) / 2) - from;
-        for (let i = 0; i < num; i++) {
-            const tmp = this._counts[from + i];
-            this._counts[from + i] = this._counts[limit - i - 1];
-            this._counts[limit - i - 1] = tmp;
-        }
-    }
-    /**
-     * emptyBucket empties the count from a bucket, for
-     * moving into another.
-     */
-    emptyBucket(src) {
-        const tmp = this._counts[src];
-        this._counts[src] = 0;
-        return tmp;
-    }
-    /**
-     * increments a bucket by `increment`
-     */
-    increment(bucketIndex, increment) {
-        this._counts[bucketIndex] += increment;
-    }
-    /**
-     * decrements a bucket by `decrement`
-     */
-    decrement(bucketIndex, decrement) {
-        if (this._counts[bucketIndex] >= decrement) {
-            this._counts[bucketIndex] -= decrement;
-        }
-        else {
-            // this should not happen, but we're being defensive against
-            // negative counts.
-            this._counts[bucketIndex] = 0;
-        }
-    }
-    /**
-     * clone returns a deep copy of BucketsBacking
-     */
-    clone() {
-        return new BucketsBacking([...this._counts]);
-    }
-}
-//# sourceMappingURL=Buckets.js.map
-
-/***/ }),
-
-/***/ 67791:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ExponentMapping = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-const ieee754 = __nccwpck_require__(96820);
-const util = __nccwpck_require__(82661);
-const types_1 = __nccwpck_require__(83965);
-/**
- * ExponentMapping implements exponential mapping functions for
- * scales <=0. For scales > 0 LogarithmMapping should be used.
- */
-class ExponentMapping {
-    _shift;
-    constructor(scale) {
-        this._shift = -scale;
-    }
-    /**
-     * Maps positive floating point values to indexes corresponding to scale
-     * @param value
-     * @returns {number} index for provided value at the current scale
-     */
-    mapToIndex(value) {
-        if (value < ieee754.MIN_VALUE) {
-            return this._minNormalLowerBoundaryIndex();
-        }
-        const exp = ieee754.getNormalBase2(value);
-        // An exact power of two sits on a bucket boundary; correct by -1 so it
-        // falls into the lower bucket.
-        const correction = ieee754.isPowerOfTwo(value) ? -1 : 0;
-        return (exp + correction) >> this._shift;
-    }
-    /**
-     * Returns the lower bucket boundary for the given index for scale
-     *
-     * @param index
-     * @returns {number}
-     */
-    lowerBoundary(index) {
-        const minIndex = this._minNormalLowerBoundaryIndex();
-        if (index < minIndex) {
-            throw new types_1.MappingError(`underflow: ${index} is < minimum lower boundary: ${minIndex}`);
-        }
-        const maxIndex = this._maxNormalLowerBoundaryIndex();
-        if (index > maxIndex) {
-            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
-        }
-        return util.ldexp(1, index << this._shift);
-    }
-    /**
-     * The scale used by this mapping
-     * @returns {number}
-     */
-    get scale() {
-        if (this._shift === 0) {
-            return 0;
-        }
-        return -this._shift;
-    }
-    _minNormalLowerBoundaryIndex() {
-        let index = ieee754.MIN_NORMAL_EXPONENT >> this._shift;
-        if (this._shift < 2) {
-            index--;
-        }
-        return index;
-    }
-    _maxNormalLowerBoundaryIndex() {
-        return ieee754.MAX_NORMAL_EXPONENT >> this._shift;
-    }
-}
-exports.ExponentMapping = ExponentMapping;
-//# sourceMappingURL=ExponentMapping.js.map
-
-/***/ }),
-
-/***/ 82933:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.LogarithmMapping = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-const ieee754 = __nccwpck_require__(96820);
-const util = __nccwpck_require__(82661);
-const types_1 = __nccwpck_require__(83965);
-/**
- * LogarithmMapping implements exponential mapping functions for scale > 0.
- * For scales <= 0 the exponent mapping should be used.
- */
-class LogarithmMapping {
-    _scale;
-    _scaleFactor;
-    _inverseFactor;
-    constructor(scale) {
-        this._scale = scale;
-        this._scaleFactor = util.ldexp(Math.LOG2E, scale);
-        this._inverseFactor = util.ldexp(Math.LN2, -scale);
-    }
-    /**
-     * Maps positive floating point values to indexes corresponding to scale
-     * @param value
-     * @returns {number} index for provided value at the current scale
-     */
-    mapToIndex(value) {
-        if (value <= ieee754.MIN_VALUE) {
-            return this._minNormalLowerBoundaryIndex() - 1;
-        }
-        // exact power of two special case
-        if (ieee754.isPowerOfTwo(value)) {
-            const exp = ieee754.getNormalBase2(value);
-            return (exp << this._scale) - 1;
-        }
-        // non-power of two cases. use Math.floor to round the scaled logarithm
-        const index = Math.floor(Math.log(value) * this._scaleFactor);
-        const maxIndex = this._maxNormalLowerBoundaryIndex();
-        if (index >= maxIndex) {
-            return maxIndex;
-        }
-        return index;
-    }
-    /**
-     * Returns the lower bucket boundary for the given index for scale
-     *
-     * @param index
-     * @returns {number}
-     */
-    lowerBoundary(index) {
-        const maxIndex = this._maxNormalLowerBoundaryIndex();
-        if (index >= maxIndex) {
-            if (index === maxIndex) {
-                return 2 * Math.exp((index - (1 << this._scale)) / this._scaleFactor);
-            }
-            throw new types_1.MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
-        }
-        const minIndex = this._minNormalLowerBoundaryIndex();
-        if (index <= minIndex) {
-            if (index === minIndex) {
-                return ieee754.MIN_VALUE;
-            }
-            else if (index === minIndex - 1) {
-                return Math.exp((index + (1 << this._scale)) / this._scaleFactor) / 2;
-            }
-            throw new types_1.MappingError(`overflow: ${index} is < minimum lower boundary: ${minIndex}`);
-        }
-        return Math.exp(index * this._inverseFactor);
-    }
-    /**
-     * The scale used by this mapping
-     * @returns {number}
-     */
-    get scale() {
-        return this._scale;
-    }
-    _minNormalLowerBoundaryIndex() {
-        return ieee754.MIN_NORMAL_EXPONENT << this._scale;
-    }
-    _maxNormalLowerBoundaryIndex() {
-        return ((ieee754.MAX_NORMAL_EXPONENT + 1) << this._scale) - 1;
-    }
-}
-exports.LogarithmMapping = LogarithmMapping;
-//# sourceMappingURL=LogarithmMapping.js.map
-
-/***/ }),
-
-/***/ 17512:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.getMapping = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-const ExponentMapping_1 = __nccwpck_require__(67791);
-const LogarithmMapping_1 = __nccwpck_require__(82933);
-const types_1 = __nccwpck_require__(83965);
-const MIN_SCALE = -10;
-const MAX_SCALE = 20;
-const PREBUILT_MAPPINGS = Array.from({ length: 31 }, (_, i) => {
-    if (i > 10) {
-        return new LogarithmMapping_1.LogarithmMapping(i - 10);
-    }
-    return new ExponentMapping_1.ExponentMapping(i - 10);
-});
-/**
- * getMapping returns an appropriate mapping for the given scale. For scales -10
- * to 0 the underlying type will be ExponentMapping. For scales 1 to 20 the
- * underlying type will be LogarithmMapping.
- * @param scale a number in the range [-10, 20]
- * @returns {Mapping}
- */
-function getMapping(scale) {
-    if (scale > MAX_SCALE || scale < MIN_SCALE) {
-        throw new types_1.MappingError(`expected scale >= ${MIN_SCALE} && <= ${MAX_SCALE}, got: ${scale}`);
-    }
-    // mappings are offset by 10. scale -10 is at position 0 and scale 20 is at 30
-    return PREBUILT_MAPPINGS[scale + 10];
-}
-exports.getMapping = getMapping;
-//# sourceMappingURL=getMapping.js.map
-
-/***/ }),
-
-/***/ 96820:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.isPowerOfTwo = exports.getNormalBase2 = exports.MIN_VALUE = exports.MAX_NORMAL_EXPONENT = exports.MIN_NORMAL_EXPONENT = void 0;
-/**
- * The functions and constants in this file allow us to interact
- * with the internal representation of an IEEE 64-bit floating point
- * number. We need to work with all 64-bits, thus, care needs to be
- * taken when working with Javascript's bitwise operators (<<, >>, &,
- * |, etc) as they truncate operands to 32-bits. In order to work around
- * this we work with the 64-bits as two 32-bit halves and perform bitwise
- * operations on each half independently.
- */
-/**
- * EXPONENT_MASK is set to 1 for the hi 32-bits of an IEEE 754
- * floating point exponent: 0x7ff00000.
- */
-const EXPONENT_MASK = 0x7ff00000;
-/**
- * SIGNIFICAND_MASK is the mask for the significand portion of the hi 32-bits
- * of an IEEE 754 double-precision floating-point value: 0xfffff
- */
-const SIGNIFICAND_MASK = 0xfffff;
-/**
- * EXPONENT_BIAS is the exponent bias specified for encoding
- * the IEEE 754 double-precision floating point exponent: 1023
- */
-const EXPONENT_BIAS = 1023;
-/**
- * MIN_NORMAL_EXPONENT is the minimum exponent of a normalized
- * floating point: -1022.
- */
-exports.MIN_NORMAL_EXPONENT = -EXPONENT_BIAS + 1;
-/**
- * MAX_NORMAL_EXPONENT is the maximum exponent of a normalized
- * floating point: 1023.
- */
-exports.MAX_NORMAL_EXPONENT = EXPONENT_BIAS;
-/**
- * MIN_VALUE is the smallest normal number
- */
-exports.MIN_VALUE = Math.pow(2, -1022);
-// A single DataView, allocated once and reused. Sharing the buffer is safe
-// because every read below is synchronous.
-const dv = new DataView(new ArrayBuffer(8));
-/**
- * floatBits writes value into the shared buffer and returns its two 32-bit
- * halves.
- * @param {number} value - the floating point number to read
- * @returns {{hi: number, lo: number}} the high and low 32-bit halves
- */
-function floatBits(value) {
-    dv.setFloat64(0, value);
-    return { hi: dv.getUint32(0), lo: dv.getUint32(4) };
-}
-/**
- * getNormalBase2 extracts the normalized base-2 fractional exponent.
- * This returns k for the equation f x 2**k where f is
- * in the range [1, 2).  Note that this function is not called for
- * subnormal numbers.
- * @param {number} value - the value to determine normalized base-2 fractional
- *    exponent for
- * @returns {number} the normalized base-2 exponent
- */
-function getNormalBase2(value) {
-    const { hi } = floatBits(value);
-    return ((hi & EXPONENT_MASK) >> 20) - EXPONENT_BIAS;
-}
-exports.getNormalBase2 = getNormalBase2;
-/**
- * isPowerOfTwo reports whether value is an exact power of two, e.g. its 52-bit
- * significand is all zeros. Only valid for positive, finite values.
- * @param {number} value - the floating point number to test
- * @returns {boolean} true if value is an exact power of two
- */
-function isPowerOfTwo(value) {
-    const { hi, lo } = floatBits(value);
-    return (hi & SIGNIFICAND_MASK) === 0 && lo === 0;
-}
-exports.isPowerOfTwo = isPowerOfTwo;
-//# sourceMappingURL=ieee754.js.map
-
-/***/ }),
-
-/***/ 83965:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MappingError = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-class MappingError extends Error {
-}
-exports.MappingError = MappingError;
-//# sourceMappingURL=types.js.map
-
-/***/ }),
-
-/***/ 82661:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.nextGreaterSquare = exports.ldexp = void 0;
-/**
- * Note: other languages provide this as a built in function. This is
- * a naive, but functionally correct implementation. This is used sparingly,
- * when creating a new mapping in a running application.
- *
- * ldexp returns frac × 2**exp. With the following special cases:
- *   ldexp(±0, exp) = ±0
- *   ldexp(±Inf, exp) = ±Inf
- *   ldexp(NaN, exp) = NaN
- * @param frac
- * @param exp
- * @returns {number}
- */
-function ldexp(frac, exp) {
-    if (frac === 0 ||
-        frac === Number.POSITIVE_INFINITY ||
-        frac === Number.NEGATIVE_INFINITY ||
-        Number.isNaN(frac)) {
-        return frac;
-    }
-    return frac * Math.pow(2, exp);
-}
-exports.ldexp = ldexp;
-/**
- * Computes the next power of two that is greater than or equal to v.
- * This implementation more efficient than, but functionally equivalent
- * to Math.pow(2, Math.ceil(Math.log(x)/Math.log(2))).
- * @param v
- * @returns {number}
- */
-function nextGreaterSquare(v) {
-    // The following expression computes the least power-of-two
-    // that is >= v.  There are a number of tricky ways to
-    // do this, see https://stackoverflow.com/questions/466204/rounding-up-to-next-power-of-2
-    v--;
-    v |= v >> 1;
-    v |= v >> 2;
-    v |= v >> 4;
-    v |= v >> 8;
-    v |= v >> 16;
-    v++;
-    return v;
-}
-exports.nextGreaterSquare = nextGreaterSquare;
-//# sourceMappingURL=util.js.map
-
-/***/ }),
-
-/***/ 7114:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.SumAggregator = exports.SumAccumulation = exports.LastValueAggregator = exports.LastValueAccumulation = exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = exports.HistogramAggregator = exports.HistogramAccumulation = exports.DropAggregator = void 0;
-var Drop_1 = __nccwpck_require__(96901);
-Object.defineProperty(exports, "DropAggregator", ({ enumerable: true, get: function () { return Drop_1.DropAggregator; } }));
-var Histogram_1 = __nccwpck_require__(51832);
-Object.defineProperty(exports, "HistogramAccumulation", ({ enumerable: true, get: function () { return Histogram_1.HistogramAccumulation; } }));
-Object.defineProperty(exports, "HistogramAggregator", ({ enumerable: true, get: function () { return Histogram_1.HistogramAggregator; } }));
-var ExponentialHistogram_1 = __nccwpck_require__(67483);
-Object.defineProperty(exports, "ExponentialHistogramAccumulation", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAccumulation; } }));
-Object.defineProperty(exports, "ExponentialHistogramAggregator", ({ enumerable: true, get: function () { return ExponentialHistogram_1.ExponentialHistogramAggregator; } }));
-var LastValue_1 = __nccwpck_require__(45967);
-Object.defineProperty(exports, "LastValueAccumulation", ({ enumerable: true, get: function () { return LastValue_1.LastValueAccumulation; } }));
-Object.defineProperty(exports, "LastValueAggregator", ({ enumerable: true, get: function () { return LastValue_1.LastValueAggregator; } }));
-var Sum_1 = __nccwpck_require__(92305);
-Object.defineProperty(exports, "SumAccumulation", ({ enumerable: true, get: function () { return Sum_1.SumAccumulation; } }));
-Object.defineProperty(exports, "SumAggregator", ({ enumerable: true, get: function () { return Sum_1.SumAggregator; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 26599:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.AggregatorKind = void 0;
-/** The kind of aggregator. */
-var AggregatorKind;
-(function (AggregatorKind) {
-    AggregatorKind[AggregatorKind["DROP"] = 0] = "DROP";
-    AggregatorKind[AggregatorKind["SUM"] = 1] = "SUM";
-    AggregatorKind[AggregatorKind["LAST_VALUE"] = 2] = "LAST_VALUE";
-    AggregatorKind[AggregatorKind["HISTOGRAM"] = 3] = "HISTOGRAM";
-    AggregatorKind[AggregatorKind["EXPONENTIAL_HISTOGRAM"] = 4] = "EXPONENTIAL_HISTOGRAM";
-})(AggregatorKind || (exports.AggregatorKind = AggregatorKind = {}));
-//# sourceMappingURL=types.js.map
-
-/***/ }),
-
-/***/ 22634:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = exports.DEFAULT_AGGREGATION_SELECTOR = void 0;
-const AggregationTemporality_1 = __nccwpck_require__(73861);
-const AggregationOption_1 = __nccwpck_require__(34729);
-const DEFAULT_AGGREGATION_SELECTOR = _instrumentType => {
-    return {
-        type: AggregationOption_1.AggregationType.DEFAULT,
-    };
-};
-exports.DEFAULT_AGGREGATION_SELECTOR = DEFAULT_AGGREGATION_SELECTOR;
-const DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = _instrumentType => AggregationTemporality_1.AggregationTemporality.CUMULATIVE;
-exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
-//# sourceMappingURL=AggregationSelector.js.map
-
-/***/ }),
-
-/***/ 73861:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.AggregationTemporality = void 0;
-/**
- * AggregationTemporality indicates the way additive quantities are expressed.
- */
-var AggregationTemporality;
-(function (AggregationTemporality) {
-    AggregationTemporality[AggregationTemporality["DELTA"] = 0] = "DELTA";
-    AggregationTemporality[AggregationTemporality["CUMULATIVE"] = 1] = "CUMULATIVE";
-})(AggregationTemporality || (exports.AggregationTemporality = AggregationTemporality = {}));
-//# sourceMappingURL=AggregationTemporality.js.map
-
-/***/ }),
-
-/***/ 41669:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ConsoleMetricExporter = void 0;
-const core_1 = __nccwpck_require__(24637);
-const AggregationSelector_1 = __nccwpck_require__(22634);
-/**
- * This is an implementation of {@link PushMetricExporter} that prints metrics to the
- * console. This class can be used for diagnostic purposes.
- *
- * NOTE: This {@link PushMetricExporter} is intended for diagnostics use only, output rendered to the console may change at any time.
- */
-/* eslint-disable no-console */
-class ConsoleMetricExporter {
-    _shutdown = false;
-    _temporalitySelector;
-    constructor(options) {
-        this._temporalitySelector =
-            options?.temporalitySelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
-    }
-    export(metrics, resultCallback) {
-        if (this._shutdown) {
-            // If the exporter is shutting down, by spec, we need to return FAILED as export result
-            resultCallback({ code: core_1.ExportResultCode.FAILED });
-            return;
-        }
-        return ConsoleMetricExporter._sendMetrics(metrics, resultCallback);
-    }
-    forceFlush() {
-        return Promise.resolve();
-    }
-    selectAggregationTemporality(_instrumentType) {
-        return this._temporalitySelector(_instrumentType);
-    }
-    shutdown() {
-        this._shutdown = true;
-        return Promise.resolve();
-    }
-    static _sendMetrics(metrics, done) {
-        for (const scopeMetrics of metrics.scopeMetrics) {
-            for (const metric of scopeMetrics.metrics) {
-                console.dir({
-                    descriptor: metric.descriptor,
-                    dataPointType: metric.dataPointType,
-                    dataPoints: metric.dataPoints,
-                }, { depth: null });
-            }
-        }
-        done({ code: core_1.ExportResultCode.SUCCESS });
-    }
-}
-exports.ConsoleMetricExporter = ConsoleMetricExporter;
-//# sourceMappingURL=ConsoleMetricExporter.js.map
-
-/***/ }),
-
-/***/ 46664:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.InMemoryMetricExporter = void 0;
-const core_1 = __nccwpck_require__(24637);
-/**
- * In-memory Metrics Exporter is a Push Metric Exporter
- * which accumulates metrics data in the local memory and
- * allows to inspect it (useful for e.g. unit tests).
- */
-class InMemoryMetricExporter {
-    _shutdown = false;
-    _aggregationTemporality;
-    _metrics = [];
-    constructor(aggregationTemporality) {
-        this._aggregationTemporality = aggregationTemporality;
-    }
-    /**
-     * @inheritedDoc
-     */
-    export(metrics, resultCallback) {
-        // Avoid storing metrics when exporter is shutdown
-        if (this._shutdown) {
-            setTimeout(() => resultCallback({ code: core_1.ExportResultCode.FAILED }), 0);
-            return;
-        }
-        this._metrics.push(metrics);
-        setTimeout(() => resultCallback({ code: core_1.ExportResultCode.SUCCESS }), 0);
-    }
-    /**
-     * Returns all the collected resource metrics
-     * @returns ResourceMetrics[]
-     */
-    getMetrics() {
-        return this._metrics;
-    }
-    forceFlush() {
-        return Promise.resolve();
-    }
-    reset() {
-        this._metrics = [];
-    }
-    selectAggregationTemporality(_instrumentType) {
-        return this._aggregationTemporality;
-    }
-    shutdown() {
-        this._shutdown = true;
-        return Promise.resolve();
-    }
-}
-exports.InMemoryMetricExporter = InMemoryMetricExporter;
-//# sourceMappingURL=InMemoryMetricExporter.js.map
-
-/***/ }),
-
-/***/ 77909:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DataPointType = exports.InstrumentType = void 0;
-/**
- * Supported types of metric instruments.
- */
-var InstrumentType;
-(function (InstrumentType) {
-    InstrumentType["COUNTER"] = "COUNTER";
-    InstrumentType["GAUGE"] = "GAUGE";
-    InstrumentType["HISTOGRAM"] = "HISTOGRAM";
-    InstrumentType["UP_DOWN_COUNTER"] = "UP_DOWN_COUNTER";
-    InstrumentType["OBSERVABLE_COUNTER"] = "OBSERVABLE_COUNTER";
-    InstrumentType["OBSERVABLE_GAUGE"] = "OBSERVABLE_GAUGE";
-    InstrumentType["OBSERVABLE_UP_DOWN_COUNTER"] = "OBSERVABLE_UP_DOWN_COUNTER";
-})(InstrumentType || (exports.InstrumentType = InstrumentType = {}));
-/**
- * The aggregated point data type.
- */
-var DataPointType;
-(function (DataPointType) {
-    /**
-     * A histogram data point contains a histogram statistics of collected
-     * values with a list of explicit bucket boundaries and statistics such
-     * as min, max, count, and sum of all collected values.
-     */
-    DataPointType[DataPointType["HISTOGRAM"] = 0] = "HISTOGRAM";
-    /**
-     * An exponential histogram data point contains a histogram statistics of
-     * collected values where bucket boundaries are automatically calculated
-     * using an exponential function, and statistics such as min, max, count,
-     * and sum of all collected values.
-     */
-    DataPointType[DataPointType["EXPONENTIAL_HISTOGRAM"] = 1] = "EXPONENTIAL_HISTOGRAM";
-    /**
-     * A gauge metric data point has only a single numeric value.
-     */
-    DataPointType[DataPointType["GAUGE"] = 2] = "GAUGE";
-    /**
-     * A sum metric data point has a single numeric value and a
-     * monotonicity-indicator.
-     */
-    DataPointType[DataPointType["SUM"] = 3] = "SUM";
-})(DataPointType || (exports.DataPointType = DataPointType = {}));
-//# sourceMappingURL=MetricData.js.map
-
-/***/ }),
-
-/***/ 38550:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.splitMetricData = void 0;
-/**
- * Splits a ResourceMetrics object into smaller ResourceMetrics objects
- * such that no batch exceeds maxExportBatchSize data points.
- * @param resourceMetrics The metrics to split.
- * @param maxExportBatchSize The maximum number of data points per batch.
- * @internal
- */
-function splitMetricData(resourceMetrics, maxExportBatchSize) {
-    if (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0) {
-        throw new Error('maxExportBatchSize must be a positive integer');
-    }
-    const batches = [];
-    let currentBatchPoints = 0;
-    let currentScopeMetrics = [];
-    function flush() {
-        if (currentScopeMetrics.length > 0) {
-            batches.push({
-                resource: resourceMetrics.resource,
-                scopeMetrics: currentScopeMetrics,
-            });
-            currentScopeMetrics = [];
-            currentBatchPoints = 0;
-        }
-    }
-    // Iterate through all scopes in the input metrics
-    for (const scopeMetric of resourceMetrics.scopeMetrics) {
-        let scopeMetricCopy = null;
-        // Iterate through all metrics within the current scope
-        for (const metric of scopeMetric.metrics) {
-            const dataPoints = metric.dataPoints;
-            // If a metric has no data points, add it directly to the current batch
-            if (dataPoints.length === 0) {
-                if (!scopeMetricCopy) {
-                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
-                    currentScopeMetrics.push(scopeMetricCopy);
-                }
-                scopeMetricCopy.metrics.push(metric);
-                continue;
-            }
-            // Chunk the data points of the current metric across batches. We iterate
-            // with an offset instead of repeatedly slicing the remaining tail, which
-            // keeps the overall work linear in the number of data points.
-            let offset = 0;
-            while (offset < dataPoints.length) {
-                const spaceLeft = maxExportBatchSize - currentBatchPoints;
-                const take = Math.min(spaceLeft, dataPoints.length - offset);
-                // Ensure we have a ScopeMetrics object in the current batch
-                if (!scopeMetricCopy) {
-                    scopeMetricCopy = { scope: scopeMetric.scope, metrics: [] };
-                    currentScopeMetrics.push(scopeMetricCopy);
-                }
-                // A metric receives exactly one contiguous chunk per batch (after
-                // appending, the batch is either full and flushed, or the metric is
-                // exhausted), so we can slice the data points directly rather than
-                // copying them incrementally.
-                const metricCopy = {
-                    ...metric,
-                    dataPoints: dataPoints.slice(offset, offset + take),
-                };
-                scopeMetricCopy.metrics.push(metricCopy);
-                offset += take;
-                currentBatchPoints += take;
-                // If the current batch is full, flush it and start a new one
-                if (currentBatchPoints === maxExportBatchSize) {
-                    flush();
-                    scopeMetricCopy = null; // Force recreation of scope copy in the next batch
-                }
-            }
-        }
-    }
-    flush();
-    return batches;
-}
-exports.splitMetricData = splitMetricData;
-//# sourceMappingURL=MetricDataSplitter.js.map
-
-/***/ }),
-
-/***/ 27398:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MetricReader = void 0;
-const api = __nccwpck_require__(63914);
-const utils_1 = __nccwpck_require__(34743);
-const AggregationSelector_1 = __nccwpck_require__(22634);
-const MetricReaderMetrics_1 = __nccwpck_require__(5281);
-const version_1 = __nccwpck_require__(77698);
-const core_1 = __nccwpck_require__(24637);
-/**
- * A registered reader of metrics that, when linked to a {@link MetricProducer}, offers global
- * control over metrics.
- */
-class MetricReader {
-    // Tracks the shutdown state.
-    // TODO: use BindOncePromise here once a new version of @opentelemetry/core is available.
-    _shutdown = false;
-    // Additional MetricProducers which will be combined with the SDK's output
-    _metricProducers;
-    // MetricProducer used by this instance which produces metrics from the SDK
-    _sdkMetricProducer;
-    // Metrics about the MetricReader itself
-    _selfObsMetrics;
-    _aggregationTemporalitySelector;
-    _aggregationSelector;
-    _cardinalitySelector;
-    _otelComponentType;
-    constructor(options) {
-        this._aggregationSelector =
-            options?.aggregationSelector ?? AggregationSelector_1.DEFAULT_AGGREGATION_SELECTOR;
-        this._aggregationTemporalitySelector =
-            options?.aggregationTemporalitySelector ??
-                AggregationSelector_1.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
-        this._metricProducers = options?.metricProducers ?? [];
-        this._cardinalitySelector = options?.cardinalitySelector;
-        this._otelComponentType =
-            options?.otelComponentType ?? this.constructor.name;
-        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, api.createNoopMeter());
-    }
-    setMetricProducer(metricProducer) {
-        if (this._sdkMetricProducer) {
-            // This check ensures the following requirement from the spec
-            // (https://opentelemetry.io/docs/specs/otel/metrics/sdk/#metricreader):
-            // > The SDK MUST NOT allow a `MetricReader` instance to be registered
-            // > on more than one `MeterProvider` instance.
-            //
-            // So while the argument is a `MetricProducer`, the relevant user-level
-            // error message is about the **MeterProvider**.
-            throw new Error('MetricReader can not be bound to a MeterProvider again.');
-        }
-        this._sdkMetricProducer = metricProducer;
-        this.onInitialized();
-    }
-    _setSelfObsMeterProvider(meterProvider) {
-        const meter = meterProvider.getMeter('@opentelemetry/sdk-metrics', version_1.VERSION);
-        this._selfObsMetrics = new MetricReaderMetrics_1.MetricReaderMetrics(this._otelComponentType, meter);
-    }
-    selectAggregation(instrumentType) {
-        return this._aggregationSelector(instrumentType);
-    }
-    selectAggregationTemporality(instrumentType) {
-        return this._aggregationTemporalitySelector(instrumentType);
-    }
-    selectCardinalityLimit(instrumentType) {
-        return this._cardinalitySelector
-            ? this._cardinalitySelector(instrumentType)
-            : 2000; // default value if no selector is provided
-    }
-    /**
-     * Handle once the SDK has initialized this {@link MetricReader}
-     * Overriding this method is optional.
-     */
-    onInitialized() {
-        // Default implementation is empty.
-    }
-    async collect(options) {
-        if (this._sdkMetricProducer === undefined) {
-            throw new Error('MetricReader is not bound to a MetricProducer');
-        }
-        // Subsequent invocations to collect are not allowed. SDKs SHOULD return some failure for these calls.
-        if (this._shutdown) {
-            throw new Error('MetricReader is shutdown');
-        }
-        const startTime = (0, core_1.hrTime)();
-        const [sdkCollectionResults, ...additionalCollectionResults] = await Promise.all([
-            this._sdkMetricProducer.collect({
-                timeoutMillis: options?.timeoutMillis,
-            }),
-            ...this._metricProducers.map(producer => producer.collect({
-                timeoutMillis: options?.timeoutMillis,
-            })),
-        ]);
-        const endTime = (0, core_1.hrTime)();
-        // Merge the results, keeping the SDK's Resource
-        const errors = sdkCollectionResults.errors.concat(additionalCollectionResults.flatMap(result => result.errors));
-        const collectDuration = (0, core_1.hrTimeToSeconds)((0, core_1.hrTimeDuration)(startTime, endTime));
-        this._selfObsMetrics.recordCollection(collectDuration, errors.length > 0
-            ? (errors[0].name ?? 'collect_error')
-            : undefined);
-        const resource = sdkCollectionResults.resourceMetrics.resource;
-        const scopeMetrics = sdkCollectionResults.resourceMetrics.scopeMetrics.concat(additionalCollectionResults.flatMap(result => result.resourceMetrics.scopeMetrics));
-        return {
-            resourceMetrics: {
-                resource,
-                scopeMetrics,
-            },
-            errors,
-        };
-    }
-    async shutdown(options) {
-        // Do not call shutdown again if it has already been called.
-        if (this._shutdown) {
-            api.diag.error('Cannot call shutdown twice.');
-            return;
-        }
-        // No timeout if timeoutMillis is undefined or null.
-        if (options?.timeoutMillis == null) {
-            await this.onShutdown();
-        }
-        else {
-            await (0, utils_1.callWithTimeout)(this.onShutdown(), options.timeoutMillis);
-        }
-        this._shutdown = true;
-    }
-    async forceFlush(options) {
-        if (this._shutdown) {
-            api.diag.warn('Cannot forceFlush on already shutdown MetricReader.');
-            return;
-        }
-        // No timeout if timeoutMillis is undefined or null.
-        if (options?.timeoutMillis == null) {
-            await this.onForceFlush();
-            return;
-        }
-        await (0, utils_1.callWithTimeout)(this.onForceFlush(), options.timeoutMillis);
-    }
-}
-exports.MetricReader = MetricReader;
-//# sourceMappingURL=MetricReader.js.map
-
-/***/ }),
-
-/***/ 5281:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MetricReaderMetrics = void 0;
-const semconv_1 = __nccwpck_require__(75439);
-const componentCounter = new Map();
-/**
- * Generates `otel.sdk.metric_reader.*` self-observability metrics.
- * https://opentelemetry.io/docs/specs/semconv/otel/sdk-metrics/#metric-otelsdkmetric_readercollectionduration
- */
-class MetricReaderMetrics {
-    collectionDuration;
-    standardAttrs;
-    constructor(componentType, meter) {
-        const counter = componentCounter.get(componentType) ?? 0;
-        componentCounter.set(componentType, counter + 1);
-        this.standardAttrs = {
-            [semconv_1.ATTR_OTEL_COMPONENT_TYPE]: componentType,
-            [semconv_1.ATTR_OTEL_COMPONENT_NAME]: `${componentType}/${counter}`,
-        };
-        this.collectionDuration = meter.createHistogram(semconv_1.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION, {
-            unit: 's',
-            description: 'The duration of the collect operation of the metric reader.',
-            advice: {
-                explicitBucketBoundaries: [],
-            },
-        });
-    }
-    recordCollection(durationSecs, error) {
-        const attrs = error
-            ? { ...this.standardAttrs, [semconv_1.ATTR_ERROR_TYPE]: error }
-            : this.standardAttrs;
-        this.collectionDuration.record(durationSecs, attrs);
-    }
-}
-exports.MetricReaderMetrics = MetricReaderMetrics;
-//# sourceMappingURL=MetricReaderMetrics.js.map
-
-/***/ }),
-
-/***/ 97611:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.PeriodicExportingMetricReader = void 0;
-const api = __nccwpck_require__(63914);
-const core_1 = __nccwpck_require__(24637);
-const MetricReader_1 = __nccwpck_require__(27398);
-const utils_1 = __nccwpck_require__(34743);
-const MetricData_1 = __nccwpck_require__(77909);
-const MetricDataSplitter_1 = __nccwpck_require__(38550);
-const semconv_1 = __nccwpck_require__(75439);
-/**
- * {@link MetricReader} which collects metrics based on a user-configurable time interval, and passes the metrics to
- * the configured {@link PushMetricExporter}
- */
-class PeriodicExportingMetricReader extends MetricReader_1.MetricReader {
-    _interval;
-    _exporter;
-    _exportInterval;
-    _exportTimeout;
-    _maxExportBatchSize;
-    _ongoingExportPromise = null;
-    constructor(options) {
-        const { exporter, exportIntervalMillis = 60000, metricProducers, cardinalityLimits, maxExportBatchSize, } = options;
-        let { exportTimeoutMillis = 30000 } = options;
-        super({
-            aggregationSelector: exporter.selectAggregation?.bind(exporter),
-            aggregationTemporalitySelector: exporter.selectAggregationTemporality?.bind(exporter),
-            otelComponentType: semconv_1.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER,
-            metricProducers,
-            cardinalitySelector: (instrumentType) => {
-                const limits = {
-                    default: 2000,
-                    ...cardinalityLimits,
-                };
-                switch (instrumentType) {
-                    case MetricData_1.InstrumentType.COUNTER:
-                        return limits.counter ?? limits.default;
-                    case MetricData_1.InstrumentType.GAUGE:
-                        return limits.gauge ?? limits.default;
-                    case MetricData_1.InstrumentType.HISTOGRAM:
-                        return limits.histogram ?? limits.default;
-                    case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
-                        return limits.observableCounter ?? limits.default;
-                    case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER:
-                        return limits.observableUpDownCounter ?? limits.default;
-                    case MetricData_1.InstrumentType.OBSERVABLE_GAUGE:
-                        return limits.observableGauge ?? limits.default;
-                    case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
-                        return limits.upDownCounter ?? limits.default;
-                    default:
-                        return limits.default;
-                }
-            },
-        });
-        if (exportIntervalMillis <= 0) {
-            throw Error('exportIntervalMillis must be greater than 0');
-        }
-        if (exportTimeoutMillis <= 0) {
-            throw Error('exportTimeoutMillis must be greater than 0');
-        }
-        if (maxExportBatchSize !== undefined &&
-            (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0)) {
-            throw Error('maxExportBatchSize must be a positive integer');
-        }
-        if (exportIntervalMillis < exportTimeoutMillis) {
-            if ('exportIntervalMillis' in options &&
-                'exportTimeoutMillis' in options) {
-                // An invalid combination of values was explicitly provided.
-                throw Error('exportIntervalMillis must be greater than or equal to exportTimeoutMillis');
-            }
-            else {
-                // An invalid combination of value was implicitly provided.
-                api.diag.info(`Timeout of ${exportTimeoutMillis} exceeds the interval of ${exportIntervalMillis}. Clamping timeout to interval duration.`);
-                exportTimeoutMillis = exportIntervalMillis;
-            }
-        }
-        this._exportInterval = exportIntervalMillis;
-        this._exportTimeout = exportTimeoutMillis;
-        this._exporter = exporter;
-        this._maxExportBatchSize = maxExportBatchSize;
-    }
-    async _runOnce() {
-        try {
-            await this._doRun();
-        }
-        catch (err) {
-            (0, core_1.globalErrorHandler)(err);
-        }
-    }
-    async _doRun() {
-        if (this._ongoingExportPromise) {
-            api.diag.debug('PeriodicExportingMetricReader: export already in progress, skipping');
-            return;
-        }
-        const currentRun = async () => {
-            const { resourceMetrics, errors } = await this.collect({
-                timeoutMillis: this._exportTimeout,
-            });
-            if (errors.length > 0) {
-                api.diag.error('PeriodicExportingMetricReader: metrics collection errors', ...errors);
-            }
-            if (resourceMetrics.resource.asyncAttributesPending) {
-                try {
-                    await resourceMetrics.resource.waitForAsyncAttributes?.();
-                }
-                catch (e) {
-                    api.diag.debug('Error while resolving async portion of resource: ', e);
-                    (0, core_1.globalErrorHandler)(e);
-                }
-            }
-            if (resourceMetrics.scopeMetrics.length === 0) {
-                return;
-            }
-            const batches = this._maxExportBatchSize
-                ? (0, MetricDataSplitter_1.splitMetricData)(resourceMetrics, this._maxExportBatchSize)
-                : [resourceMetrics];
-            let anyErr = null;
-            for (const batch of batches) {
-                try {
-                    const result = await (0, utils_1.callWithTimeout)(core_1.internal._export(this._exporter, batch), this._exportTimeout);
-                    if (result.code !== core_1.ExportResultCode.SUCCESS) {
-                        const err = new Error(`PeriodicExportingMetricReader: metrics export failed (error ${result.error})`);
-                        anyErr = err;
-                    }
-                }
-                catch (e) {
-                    if (e instanceof utils_1.TimeoutError) {
-                        api.diag.error(`PeriodicExportingMetricReader: metrics export timed out after ${this._exportTimeout}ms`);
-                        break;
-                    }
-                    else {
-                        api.diag.error('PeriodicExportingMetricReader: metrics export threw error', e);
-                        anyErr = e instanceof Error ? e : new Error(String(e));
-                    }
-                }
-            }
-            if (anyErr) {
-                throw anyErr;
-            }
-        };
-        this._ongoingExportPromise = currentRun();
-        try {
-            await this._ongoingExportPromise;
-        }
-        finally {
-            this._ongoingExportPromise = null;
-        }
-    }
-    onInitialized() {
-        // start running the interval as soon as this reader is initialized and keep handle for shutdown.
-        this._interval = setInterval(() => {
-            // this._runOnce never rejects. Using void operator to suppress @typescript-eslint/no-floating-promises.
-            void this._runOnce();
-        }, this._exportInterval);
-        // depending on runtime, this may be a 'number' or NodeJS.Timeout
-        if (typeof this._interval !== 'number') {
-            this._interval.unref();
-        }
-    }
-    async onForceFlush() {
-        // Wait for any in-progress export to finish first so that we never run
-        // collect + export concurrently with it.
-        await this._awaitOngoingExport();
-        // forceFlush SHOULD collect and export the latest metrics. If a concurrent
-        // caller already started a fresh export while we were waiting above, await
-        // that one instead of starting yet another collect + export cycle;
-        // otherwise run our own.
-        if (this._ongoingExportPromise) {
-            await this._awaitOngoingExport();
-        }
-        else {
-            await this._runOnce();
-        }
-        await this._exporter.forceFlush();
-    }
-    /**
-     * Helper function to wait for an ongoing export to complete.
-     * Errors are swallowed and handled by the original _runOnce().
-     */
-    async _awaitOngoingExport() {
-        if (this._ongoingExportPromise) {
-            api.diag.debug('PeriodicExportingMetricReader: export already in progress, awaiting ongoing export');
-            try {
-                await this._ongoingExportPromise;
-            }
-            catch {
-                // Error is handled by the _runOnce() that initiated the export.
-            }
-        }
-    }
-    async onShutdown() {
-        if (this._interval) {
-            clearInterval(this._interval);
-        }
-        await this.onForceFlush();
-        await this._exporter.shutdown();
-    }
-}
-exports.PeriodicExportingMetricReader = PeriodicExportingMetricReader;
-//# sourceMappingURL=PeriodicExportingMetricReader.js.map
-
-/***/ }),
-
-/***/ 89174:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.TimeoutError = exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.AggregationType = exports.MeterProvider = exports.ConsoleMetricExporter = exports.InMemoryMetricExporter = exports.PeriodicExportingMetricReader = exports.MetricReader = exports.InstrumentType = exports.DataPointType = exports.AggregationTemporality = void 0;
-var AggregationTemporality_1 = __nccwpck_require__(73861);
-Object.defineProperty(exports, "AggregationTemporality", ({ enumerable: true, get: function () { return AggregationTemporality_1.AggregationTemporality; } }));
-var MetricData_1 = __nccwpck_require__(77909);
-Object.defineProperty(exports, "DataPointType", ({ enumerable: true, get: function () { return MetricData_1.DataPointType; } }));
-Object.defineProperty(exports, "InstrumentType", ({ enumerable: true, get: function () { return MetricData_1.InstrumentType; } }));
-var MetricReader_1 = __nccwpck_require__(27398);
-Object.defineProperty(exports, "MetricReader", ({ enumerable: true, get: function () { return MetricReader_1.MetricReader; } }));
-var PeriodicExportingMetricReader_1 = __nccwpck_require__(97611);
-Object.defineProperty(exports, "PeriodicExportingMetricReader", ({ enumerable: true, get: function () { return PeriodicExportingMetricReader_1.PeriodicExportingMetricReader; } }));
-var InMemoryMetricExporter_1 = __nccwpck_require__(46664);
-Object.defineProperty(exports, "InMemoryMetricExporter", ({ enumerable: true, get: function () { return InMemoryMetricExporter_1.InMemoryMetricExporter; } }));
-var ConsoleMetricExporter_1 = __nccwpck_require__(41669);
-Object.defineProperty(exports, "ConsoleMetricExporter", ({ enumerable: true, get: function () { return ConsoleMetricExporter_1.ConsoleMetricExporter; } }));
-var MeterProvider_1 = __nccwpck_require__(70762);
-Object.defineProperty(exports, "MeterProvider", ({ enumerable: true, get: function () { return MeterProvider_1.MeterProvider; } }));
-var AggregationOption_1 = __nccwpck_require__(34729);
-Object.defineProperty(exports, "AggregationType", ({ enumerable: true, get: function () { return AggregationOption_1.AggregationType; } }));
-var AttributesProcessor_1 = __nccwpck_require__(14433);
-Object.defineProperty(exports, "createAllowListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createAllowListAttributesProcessor; } }));
-Object.defineProperty(exports, "createDenyListAttributesProcessor", ({ enumerable: true, get: function () { return AttributesProcessor_1.createDenyListAttributesProcessor; } }));
-var utils_1 = __nccwpck_require__(34743);
-Object.defineProperty(exports, "TimeoutError", ({ enumerable: true, get: function () { return utils_1.TimeoutError; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 75439:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ATTR_ERROR_TYPE = exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = exports.ATTR_OTEL_COMPONENT_TYPE = exports.ATTR_OTEL_COMPONENT_NAME = void 0;
-/*
- * This file contains a copy of unstable semantic convention definitions
- * used by this package.
- * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
- */
-/**
- * A name uniquely identifying the instance of the OpenTelemetry component within its containing SDK instance.
- *
- * @example otlp_grpc_span_exporter/0
- * @example custom-name
- *
- * @note Implementations **SHOULD** ensure a low cardinality for this attribute, even across application or SDK restarts.
- * E.g. implementations **MUST NOT** use UUIDs as values for this attribute.
- *
- * Implementations **MAY** achieve these goals by following a `<otel.component.type>/<instance-counter>` pattern, e.g. `batching_span_processor/0`.
- * Hereby `otel.component.type` refers to the corresponding attribute value of the component.
- *
- * The value of `instance-counter` **MAY** be automatically assigned by the component and uniqueness within the enclosing SDK instance **MUST** be guaranteed.
- * For example, `<instance-counter>` **MAY** be implemented by using a monotonically increasing counter (starting with `0`), which is incremented every time an
- * instance of the given component type is started.
- *
- * With this implementation, for example the first Batching Span Processor would have `batching_span_processor/0`
- * as `otel.component.name`, the second one `batching_span_processor/1` and so on.
- * These values will therefore be reused in the case of an application restart.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_OTEL_COMPONENT_NAME = 'otel.component.name';
-/**
- * A name identifying the type of the OpenTelemetry component.
- *
- * @example batching_span_processor
- * @example com.example.MySpanExporter
- *
- * @note If none of the standardized values apply, implementations **SHOULD** use the language-defined name of the type.
- * E.g. for Java the fully qualified classname **SHOULD** be used in this case.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_OTEL_COMPONENT_TYPE = 'otel.component.type';
-/**
- * Enum value "periodic_metric_reader" for attribute {@link ATTR_OTEL_COMPONENT_TYPE}.
- *
- * The builtin SDK periodically exporting metric reader
- *
- * @experimental This enum value is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = 'periodic_metric_reader';
-/**
- * The duration of the collect operation of the metric reader.
- *
- * @note For successful collections, `error.type` **MUST NOT** be set. For failed collections, `error.type` **SHOULD** contain the failure cause.
- * It can happen that metrics collection is successful for some MetricProducers, while others fail. In that case `error.type` **SHOULD** be set to any of the failure causes.
- *
- * @experimental This metric is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = 'otel.sdk.metric_reader.collection.duration';
-/**
- * Describes a class of error the operation ended with.
- *
- * @example timeout
- * @example java.net.UnknownHostException
- * @example server_certificate_invalid
- * @example 500
- *
- * @note The `error.type` **SHOULD** be predictable, and **SHOULD** have low cardinality.
- *
- * When `error.type` is set to a type (e.g., an exception type), its
- * canonical class name identifying the type within the artifact **SHOULD** be used.
- *
- * Instrumentations **SHOULD** document the list of errors they report.
- *
- * The cardinality of `error.type` within one instrumentation library **SHOULD** be low.
- * Telemetry consumers that aggregate data from multiple instrumentation libraries and applications
- * should be prepared for `error.type` to have high cardinality at query time when no
- * additional filters are applied.
- *
- * If the operation has completed successfully, instrumentations **SHOULD NOT** set `error.type`.
- *
- * If a specific domain defines its own set of error identifiers (such as HTTP or RPC status codes),
- * it's **RECOMMENDED** to:
- *
- *   - Use a domain-specific attribute
- *   - Set `error.type` to capture all errors, regardless of whether they are defined within the domain-specific set or not.
- */
-exports.ATTR_ERROR_TYPE = 'error.type';
-//# sourceMappingURL=semconv.js.map
-
-/***/ }),
-
-/***/ 45639:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.AsyncMetricStorage = void 0;
-const MetricStorage_1 = __nccwpck_require__(44789);
-const DeltaMetricProcessor_1 = __nccwpck_require__(25340);
-const TemporalMetricProcessor_1 = __nccwpck_require__(29938);
-const HashMap_1 = __nccwpck_require__(17478);
-/**
- * Internal interface.
- *
- * Stores and aggregates {@link MetricData} for asynchronous instruments.
- */
-class AsyncMetricStorage extends MetricStorage_1.MetricStorage {
-    _aggregationCardinalityLimit;
-    _deltaMetricStorage;
-    _temporalMetricStorage;
-    _attributesProcessor;
-    constructor(_instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
-        super(_instrumentDescriptor);
-        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
-        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
-        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
-        this._attributesProcessor = attributesProcessor;
-    }
-    record(measurements, observationTime) {
-        if (this._attributesProcessor === undefined) {
-            this._deltaMetricStorage.batchCumulate(measurements, observationTime);
-            return;
-        }
-        const processed = new HashMap_1.AttributeHashMap();
-        for (const [attributes, value] of measurements.entries()) {
-            processed.set(this._attributesProcessor.process(attributes), value);
-        }
-        this._deltaMetricStorage.batchCumulate(processed, observationTime);
-    }
-    /**
-     * Collects the metrics from this storage. The ObservableCallback is invoked
-     * during the collection.
-     *
-     * Note: This is a stateful operation and may reset any interval-related
-     * state for the MetricCollector.
-     */
-    collect(collector, collectionTime) {
-        const accumulations = this._deltaMetricStorage.collect();
-        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
-    }
-}
-exports.AsyncMetricStorage = AsyncMetricStorage;
-//# sourceMappingURL=AsyncMetricStorage.js.map
-
-/***/ }),
-
-/***/ 25340:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DeltaMetricProcessor = void 0;
-const core_1 = __nccwpck_require__(24637);
-const utils_1 = __nccwpck_require__(34743);
-const HashMap_1 = __nccwpck_require__(17478);
-/**
- * Internal interface.
- *
- * Allows synchronous collection of metrics. This processor should allow
- * allocation of new aggregation cells for metrics and convert cumulative
- * recording to delta data points.
- */
-class DeltaMetricProcessor {
-    _activeCollectionStorage = new HashMap_1.AttributeHashMap();
-    // TODO: find a reasonable mean to clean the memo;
-    // https://github.com/open-telemetry/opentelemetry-specification/pull/2208
-    _cumulativeMemoStorage = new HashMap_1.AttributeHashMap();
-    _cardinalityLimit;
-    _overflowAttributes = { 'otel.metric.overflow': true };
-    _overflowHashCode;
-    _aggregator;
-    constructor(aggregator, aggregationCardinalityLimit) {
-        this._aggregator = aggregator;
-        this._cardinalityLimit = (aggregationCardinalityLimit ?? 2000) - 1;
-        this._overflowHashCode = (0, utils_1.hashAttributes)(this._overflowAttributes);
-    }
-    record(value, attributes, collectionTime) {
-        let accumulation = this._activeCollectionStorage.get(attributes);
-        if (!accumulation) {
-            const hrTime = (0, core_1.millisToHrTime)(collectionTime);
-            if (this._activeCollectionStorage.size >= this._cardinalityLimit) {
-                const overflowAccumulation = this._activeCollectionStorage.getOrDefault(this._overflowAttributes, () => this._aggregator.createAccumulation(hrTime));
-                overflowAccumulation?.record(value);
-                return;
-            }
-            accumulation = this._aggregator.createAccumulation(hrTime);
-            this._activeCollectionStorage.set(attributes, accumulation);
-        }
-        accumulation?.record(value);
-    }
-    batchCumulate(measurements, collectionTime) {
-        for (const [originalAttributes, value, originalHashCode,] of measurements.entries()) {
-            let attributes = originalAttributes;
-            let hashCode = originalHashCode;
-            const accumulation = this._aggregator.createAccumulation(collectionTime);
-            accumulation?.record(value);
-            let delta = accumulation;
-            // Diff with recorded cumulative memo.
-            if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
-                // has() returned true, previous is present.
-                const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
-                delta = this._aggregator.diff(previous, accumulation);
-            }
-            else {
-                // If the cardinality limit is reached, we need to change the attributes
-                if (this._cumulativeMemoStorage.size >= this._cardinalityLimit) {
-                    attributes = this._overflowAttributes;
-                    hashCode = this._overflowHashCode;
-                    if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
-                        // has() returned true, previous is present.
-                        const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
-                        delta = this._aggregator.diff(previous, accumulation);
-                    }
-                }
-            }
-            // Merge with uncollected active delta.
-            if (this._activeCollectionStorage.has(attributes, hashCode)) {
-                // has() returned true, active is present.
-                const active = this._activeCollectionStorage.get(attributes, hashCode);
-                delta = this._aggregator.merge(active, delta);
-            }
-            // Save the current record and the delta record.
-            this._cumulativeMemoStorage.set(attributes, accumulation, hashCode);
-            this._activeCollectionStorage.set(attributes, delta, hashCode);
-        }
-    }
-    /**
-     * Returns a collection of delta metrics. Start time is the when first
-     * time event collected.
-     */
-    collect() {
-        const unreportedDelta = this._activeCollectionStorage;
-        this._activeCollectionStorage = new HashMap_1.AttributeHashMap();
-        return unreportedDelta;
-    }
-}
-exports.DeltaMetricProcessor = DeltaMetricProcessor;
-//# sourceMappingURL=DeltaMetricProcessor.js.map
-
-/***/ }),
-
-/***/ 17478:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.AttributeHashMap = exports.HashMap = void 0;
-const utils_1 = __nccwpck_require__(34743);
-class HashMap {
-    _valueMap = new Map();
-    _keyMap = new Map();
-    _hash;
-    constructor(hash) {
-        this._hash = hash;
-    }
-    get(key, hashCode) {
-        hashCode ??= this._hash(key);
-        return this._valueMap.get(hashCode);
-    }
-    getOrDefault(key, defaultFactory) {
-        const hash = this._hash(key);
-        if (this._valueMap.has(hash)) {
-            return this._valueMap.get(hash);
-        }
-        const val = defaultFactory();
-        if (!this._keyMap.has(hash)) {
-            this._keyMap.set(hash, key);
-        }
-        this._valueMap.set(hash, val);
-        return val;
-    }
-    set(key, value, hashCode) {
-        hashCode ??= this._hash(key);
-        if (!this._keyMap.has(hashCode)) {
-            this._keyMap.set(hashCode, key);
-        }
-        this._valueMap.set(hashCode, value);
-    }
-    has(key, hashCode) {
-        hashCode ??= this._hash(key);
-        return this._valueMap.has(hashCode);
-    }
-    *keys() {
-        const keyIterator = this._keyMap.entries();
-        let next = keyIterator.next();
-        while (next.done !== true) {
-            yield [next.value[1], next.value[0]];
-            next = keyIterator.next();
-        }
-    }
-    *entries() {
-        const valueIterator = this._valueMap.entries();
-        let next = valueIterator.next();
-        while (next.done !== true) {
-            // next.value[0] here can not be undefined
-            yield [this._keyMap.get(next.value[0]), next.value[1], next.value[0]];
-            next = valueIterator.next();
-        }
-    }
-    get size() {
-        return this._valueMap.size;
-    }
-}
-exports.HashMap = HashMap;
-class AttributeHashMap extends HashMap {
-    constructor() {
-        super(utils_1.hashAttributes);
-    }
-}
-exports.AttributeHashMap = AttributeHashMap;
-//# sourceMappingURL=HashMap.js.map
-
-/***/ }),
-
-/***/ 45936:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MeterProviderSharedState = void 0;
-const utils_1 = __nccwpck_require__(34743);
-const ViewRegistry_1 = __nccwpck_require__(41218);
-const MeterSharedState_1 = __nccwpck_require__(6519);
-const AggregationOption_1 = __nccwpck_require__(34729);
-/**
- * An internal record for shared meter provider states.
- */
-class MeterProviderSharedState {
-    viewRegistry = new ViewRegistry_1.ViewRegistry();
-    metricCollectors = [];
-    meterSharedStates = new Map();
-    resource;
-    constructor(resource) {
-        this.resource = resource;
-    }
-    getMeterSharedState(instrumentationScope) {
-        const id = (0, utils_1.instrumentationScopeId)(instrumentationScope);
-        let meterSharedState = this.meterSharedStates.get(id);
-        if (meterSharedState == null) {
-            meterSharedState = new MeterSharedState_1.MeterSharedState(this, instrumentationScope);
-            this.meterSharedStates.set(id, meterSharedState);
-        }
-        return meterSharedState;
-    }
-    selectAggregations(instrumentType) {
-        const result = [];
-        for (const collector of this.metricCollectors) {
-            result.push([
-                collector,
-                (0, AggregationOption_1.toAggregation)(collector.selectAggregation(instrumentType)),
-            ]);
-        }
-        return result;
-    }
-}
-exports.MeterProviderSharedState = MeterProviderSharedState;
-//# sourceMappingURL=MeterProviderSharedState.js.map
-
-/***/ }),
-
-/***/ 6519:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MeterSharedState = void 0;
-const InstrumentDescriptor_1 = __nccwpck_require__(77596);
-const Meter_1 = __nccwpck_require__(17947);
-const AsyncMetricStorage_1 = __nccwpck_require__(45639);
-const MetricStorageRegistry_1 = __nccwpck_require__(9386);
-const MultiWritableMetricStorage_1 = __nccwpck_require__(28844);
-const ObservableRegistry_1 = __nccwpck_require__(20772);
-const SyncMetricStorage_1 = __nccwpck_require__(4208);
-/**
- * An internal record for shared meter provider states.
- */
-class MeterSharedState {
-    metricStorageRegistry = new MetricStorageRegistry_1.MetricStorageRegistry();
-    observableRegistry = new ObservableRegistry_1.ObservableRegistry();
-    meter;
-    _meterProviderSharedState;
-    _instrumentationScope;
-    constructor(meterProviderSharedState, instrumentationScope) {
-        this.meter = new Meter_1.Meter(this);
-        this._meterProviderSharedState = meterProviderSharedState;
-        this._instrumentationScope = instrumentationScope;
-    }
-    registerMetricStorage(descriptor) {
-        const storages = this._registerMetricStorage(descriptor, SyncMetricStorage_1.SyncMetricStorage);
-        if (storages.length === 1) {
-            return storages[0];
-        }
-        return new MultiWritableMetricStorage_1.MultiMetricStorage(storages);
-    }
-    registerAsyncMetricStorage(descriptor) {
-        const storages = this._registerMetricStorage(descriptor, AsyncMetricStorage_1.AsyncMetricStorage);
-        return storages;
-    }
-    /**
-     * @param collector opaque handle of {@link MetricCollector} which initiated the collection.
-     * @param collectionTime the HrTime at which the collection was initiated.
-     * @param options options for collection.
-     * @returns the list of metric data collected.
-     */
-    async collect(collector, collectionTime, options) {
-        /**
-         * 1. Call all observable callbacks first.
-         * 2. Collect metric result for the collector.
-         */
-        const errors = await this.observableRegistry.observe(collectionTime, options?.timeoutMillis);
-        const storages = this.metricStorageRegistry.getStorages(collector);
-        // prevent more allocations if there are no storages.
-        if (storages.length === 0) {
-            return null;
-        }
-        const metricDataList = [];
-        storages.forEach(metricStorage => {
-            const metricData = metricStorage.collect(collector, collectionTime);
-            if (metricData != null) {
-                metricDataList.push(metricData);
-            }
-        });
-        // skip this scope if no data was collected (storage created, but no data observed)
-        if (metricDataList.length === 0) {
-            return { errors };
-        }
-        return {
-            scopeMetrics: {
-                scope: this._instrumentationScope,
-                metrics: metricDataList,
-            },
-            errors,
-        };
-    }
-    _registerMetricStorage(descriptor, MetricStorageType) {
-        const views = this._meterProviderSharedState.viewRegistry.findViews(descriptor, this._instrumentationScope);
-        let storages = views.map(view => {
-            const viewDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptorWithView)(view, descriptor);
-            const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleStorage(viewDescriptor);
-            if (compatibleStorage != null) {
-                return compatibleStorage;
-            }
-            const aggregator = view.aggregation.createAggregator(viewDescriptor);
-            const viewStorage = new MetricStorageType(viewDescriptor, aggregator, view.attributesProcessor, this._meterProviderSharedState.metricCollectors, view.aggregationCardinalityLimit);
-            this.metricStorageRegistry.register(viewStorage);
-            return viewStorage;
-        });
-        // Fallback to the per-collector aggregations if no view is configured for the instrument.
-        if (storages.length === 0) {
-            const perCollectorAggregations = this._meterProviderSharedState.selectAggregations(descriptor.type);
-            const collectorStorages = perCollectorAggregations.map(([collector, aggregation]) => {
-                const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleCollectorStorage(collector, descriptor);
-                if (compatibleStorage != null) {
-                    return compatibleStorage;
-                }
-                const aggregator = aggregation.createAggregator(descriptor);
-                const cardinalityLimit = collector.selectCardinalityLimit(descriptor.type);
-                const storage = new MetricStorageType(descriptor, aggregator, undefined, [collector], cardinalityLimit);
-                this.metricStorageRegistry.registerForCollector(collector, storage);
-                return storage;
-            });
-            storages = storages.concat(collectorStorages);
-        }
-        return storages;
-    }
-}
-exports.MeterSharedState = MeterSharedState;
-//# sourceMappingURL=MeterSharedState.js.map
-
-/***/ }),
-
-/***/ 66587:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MetricCollector = void 0;
-const core_1 = __nccwpck_require__(24637);
-/**
- * An internal opaque interface that the MetricReader receives as
- * MetricProducer. It acts as the storage key to the internal metric stream
- * state for each MetricReader.
- */
-class MetricCollector {
-    _sharedState;
-    _metricReader;
-    constructor(sharedState, metricReader) {
-        this._sharedState = sharedState;
-        this._metricReader = metricReader;
-    }
-    async collect(options) {
-        const collectionTime = (0, core_1.millisToHrTime)(Date.now());
-        const scopeMetrics = [];
-        const errors = [];
-        const meterCollectionPromises = Array.from(this._sharedState.meterSharedStates.values()).map(async (meterSharedState) => {
-            const current = await meterSharedState.collect(this, collectionTime, options);
-            // only add scope metrics if available
-            if (current?.scopeMetrics != null) {
-                scopeMetrics.push(current.scopeMetrics);
-            }
-            // only add errors if available
-            if (current?.errors != null) {
-                errors.push(...current.errors);
-            }
-        });
-        await Promise.all(meterCollectionPromises);
-        return {
-            resourceMetrics: {
-                resource: this._sharedState.resource,
-                scopeMetrics: scopeMetrics,
-            },
-            errors: errors,
-        };
-    }
-    /**
-     * Delegates for MetricReader.forceFlush.
-     */
-    async forceFlush(options) {
-        await this._metricReader.forceFlush(options);
-    }
-    /**
-     * Delegates for MetricReader.shutdown.
-     */
-    async shutdown(options) {
-        await this._metricReader.shutdown(options);
-    }
-    selectAggregationTemporality(instrumentType) {
-        return this._metricReader.selectAggregationTemporality(instrumentType);
-    }
-    selectAggregation(instrumentType) {
-        return this._metricReader.selectAggregation(instrumentType);
-    }
-    /**
-     * Select the cardinality limit for the given {@link InstrumentType} for this
-     * collector.
-     */
-    selectCardinalityLimit(instrumentType) {
-        return this._metricReader.selectCardinalityLimit?.(instrumentType) ?? 2000;
-    }
-}
-exports.MetricCollector = MetricCollector;
-//# sourceMappingURL=MetricCollector.js.map
-
-/***/ }),
-
-/***/ 44789:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MetricStorage = void 0;
-const InstrumentDescriptor_1 = __nccwpck_require__(77596);
-/**
- * Internal interface.
- *
- * Represents a storage from which we can collect metrics.
- */
-class MetricStorage {
-    _instrumentDescriptor;
-    constructor(instrumentDescriptor) {
-        this._instrumentDescriptor = instrumentDescriptor;
-    }
-    getInstrumentDescriptor() {
-        return this._instrumentDescriptor;
-    }
-    updateDescription(description) {
-        this._instrumentDescriptor = (0, InstrumentDescriptor_1.createInstrumentDescriptor)(this._instrumentDescriptor.name, this._instrumentDescriptor.type, {
-            description: description,
-            valueType: this._instrumentDescriptor.valueType,
-            unit: this._instrumentDescriptor.unit,
-            advice: this._instrumentDescriptor.advice,
-        });
-    }
-}
-exports.MetricStorage = MetricStorage;
-//# sourceMappingURL=MetricStorage.js.map
-
-/***/ }),
-
-/***/ 9386:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MetricStorageRegistry = void 0;
-const InstrumentDescriptor_1 = __nccwpck_require__(77596);
-const api = __nccwpck_require__(63914);
-const RegistrationConflicts_1 = __nccwpck_require__(79026);
-/**
- * Internal class for storing {@link MetricStorage}
- */
-class MetricStorageRegistry {
-    _sharedRegistry = new Map();
-    _perCollectorRegistry = new Map();
-    static create() {
-        return new MetricStorageRegistry();
-    }
-    getStorages(collector) {
-        let storages = [];
-        for (const metricStorages of this._sharedRegistry.values()) {
-            storages = storages.concat(metricStorages);
-        }
-        const perCollectorStorages = this._perCollectorRegistry.get(collector);
-        if (perCollectorStorages != null) {
-            for (const metricStorages of perCollectorStorages.values()) {
-                storages = storages.concat(metricStorages);
-            }
-        }
-        return storages;
-    }
-    register(storage) {
-        this._registerStorage(storage, this._sharedRegistry);
-    }
-    registerForCollector(collector, storage) {
-        let storageMap = this._perCollectorRegistry.get(collector);
-        if (storageMap == null) {
-            storageMap = new Map();
-            this._perCollectorRegistry.set(collector, storageMap);
-        }
-        this._registerStorage(storage, storageMap);
-    }
-    findOrUpdateCompatibleStorage(expectedDescriptor) {
-        const storages = this._sharedRegistry.get(expectedDescriptor.name);
-        if (storages === undefined) {
-            return null;
-        }
-        // If the descriptor is compatible, the type of their metric storage
-        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
-        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
-    }
-    findOrUpdateCompatibleCollectorStorage(collector, expectedDescriptor) {
-        const storageMap = this._perCollectorRegistry.get(collector);
-        if (storageMap === undefined) {
-            return null;
-        }
-        const storages = storageMap.get(expectedDescriptor.name);
-        if (storages === undefined) {
-            return null;
-        }
-        // If the descriptor is compatible, the type of their metric storage
-        // (either SyncMetricStorage or AsyncMetricStorage) must be compatible.
-        return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
-    }
-    _registerStorage(storage, storageMap) {
-        const descriptor = storage.getInstrumentDescriptor();
-        const storages = storageMap.get(descriptor.name);
-        if (storages === undefined) {
-            storageMap.set(descriptor.name, [storage]);
-            return;
-        }
-        storages.push(storage);
-    }
-    _findOrUpdateCompatibleStorage(expectedDescriptor, existingStorages) {
-        let compatibleStorage = null;
-        for (const existingStorage of existingStorages) {
-            const existingDescriptor = existingStorage.getInstrumentDescriptor();
-            if ((0, InstrumentDescriptor_1.isDescriptorCompatibleWith)(existingDescriptor, expectedDescriptor)) {
-                // Use the longer description if it does not match.
-                if (existingDescriptor.description !== expectedDescriptor.description) {
-                    if (expectedDescriptor.description.length >
-                        existingDescriptor.description.length) {
-                        existingStorage.updateDescription(expectedDescriptor.description);
-                    }
-                    api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered, but has a different description and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'The longer description will be used.\nTo resolve the conflict:', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
-                }
-                // Storage is fully compatible. There will never be more than one pre-existing fully compatible storage.
-                compatibleStorage = existingStorage;
-            }
-            else {
-                // The implementation SHOULD warn about duplicate instrument registration
-                // conflicts after applying View configuration.
-                api.diag.warn('A view or instrument with the name ', expectedDescriptor.name, ' has already been registered and is incompatible with another registered view.\n', 'Details:\n', (0, RegistrationConflicts_1.getIncompatibilityDetails)(existingDescriptor, expectedDescriptor), 'To resolve the conflict:\n', (0, RegistrationConflicts_1.getConflictResolutionRecipe)(existingDescriptor, expectedDescriptor));
-            }
-        }
-        return compatibleStorage;
-    }
-}
-exports.MetricStorageRegistry = MetricStorageRegistry;
-//# sourceMappingURL=MetricStorageRegistry.js.map
-
-/***/ }),
-
-/***/ 28844:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MultiMetricStorage = void 0;
-const api_1 = __nccwpck_require__(63914);
-/**
- * Internal interface.
- */
-class MultiMetricStorage {
-    _backingStorages;
-    hasAttributeProcessor;
-    constructor(backingStorages) {
-        this._backingStorages = backingStorages;
-        this.hasAttributeProcessor = backingStorages.some(s => s.hasAttributeProcessor);
-    }
-    record(value, attributes, context, recordTime) {
-        if (this.hasAttributeProcessor && context === undefined) {
-            context = api_1.context.active();
-        }
-        const storages = this._backingStorages;
-        for (let i = 0; i < storages.length; i++) {
-            storages[i].record(value, attributes, context, recordTime);
-        }
-    }
-}
-exports.MultiMetricStorage = MultiMetricStorage;
-//# sourceMappingURL=MultiWritableMetricStorage.js.map
-
-/***/ }),
-
-/***/ 20772:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ObservableRegistry = void 0;
-const api_1 = __nccwpck_require__(63914);
-const Instruments_1 = __nccwpck_require__(94824);
-const ObservableResult_1 = __nccwpck_require__(61504);
-const utils_1 = __nccwpck_require__(34743);
-/**
- * An internal interface for managing ObservableCallbacks.
- *
- * Every registered callback associated with a set of instruments are be evaluated
- * exactly once during collection prior to reading data for that instrument.
- */
-class ObservableRegistry {
-    _callbacks = [];
-    _batchCallbacks = [];
-    addCallback(callback, instrument) {
-        const idx = this._findCallback(callback, instrument);
-        if (idx >= 0) {
-            return;
-        }
-        this._callbacks.push({ callback, instrument });
-    }
-    removeCallback(callback, instrument) {
-        const idx = this._findCallback(callback, instrument);
-        if (idx < 0) {
-            return;
-        }
-        this._callbacks.splice(idx, 1);
-    }
-    addBatchCallback(callback, instruments) {
-        // Create a set of unique instruments.
-        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
-        if (observableInstruments.size === 0) {
-            api_1.diag.error('BatchObservableCallback is not associated with valid instruments', instruments);
-            return;
-        }
-        const idx = this._findBatchCallback(callback, observableInstruments);
-        if (idx >= 0) {
-            return;
-        }
-        this._batchCallbacks.push({ callback, instruments: observableInstruments });
-    }
-    removeBatchCallback(callback, instruments) {
-        // Create a set of unique instruments.
-        const observableInstruments = new Set(instruments.filter(Instruments_1.isObservableInstrument));
-        const idx = this._findBatchCallback(callback, observableInstruments);
-        if (idx < 0) {
-            return;
-        }
-        this._batchCallbacks.splice(idx, 1);
-    }
-    /**
-     * @returns a promise of rejected reasons for invoking callbacks.
-     */
-    async observe(collectionTime, timeoutMillis) {
-        const callbackFutures = this._observeCallbacks(collectionTime, timeoutMillis);
-        const batchCallbackFutures = this._observeBatchCallbacks(collectionTime, timeoutMillis);
-        const results = await Promise.allSettled([
-            ...callbackFutures,
-            ...batchCallbackFutures,
-        ]);
-        const rejections = results
-            .filter(result => result.status === 'rejected')
-            .map(result => result.reason);
-        return rejections;
-    }
-    _observeCallbacks(observationTime, timeoutMillis) {
-        return this._callbacks.map(async ({ callback, instrument }) => {
-            const observableResult = new ObservableResult_1.ObservableResultImpl(instrument._descriptor.name, instrument._descriptor.valueType);
-            let callPromise = Promise.resolve(callback(observableResult));
-            if (timeoutMillis != null) {
-                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
-            }
-            await callPromise;
-            instrument._metricStorages.forEach(metricStorage => {
-                metricStorage.record(observableResult._buffer, observationTime);
-            });
-        });
-    }
-    _observeBatchCallbacks(observationTime, timeoutMillis) {
-        return this._batchCallbacks.map(async ({ callback, instruments }) => {
-            const observableResult = new ObservableResult_1.BatchObservableResultImpl();
-            let callPromise = Promise.resolve(callback(observableResult));
-            if (timeoutMillis != null) {
-                callPromise = (0, utils_1.callWithTimeout)(callPromise, timeoutMillis);
-            }
-            await callPromise;
-            instruments.forEach(instrument => {
-                const buffer = observableResult._buffer.get(instrument);
-                if (buffer == null) {
-                    return;
-                }
-                instrument._metricStorages.forEach(metricStorage => {
-                    metricStorage.record(buffer, observationTime);
-                });
-            });
-        });
-    }
-    _findCallback(callback, instrument) {
-        return this._callbacks.findIndex(record => {
-            return record.callback === callback && record.instrument === instrument;
-        });
-    }
-    _findBatchCallback(callback, instruments) {
-        return this._batchCallbacks.findIndex(record => {
-            return (record.callback === callback &&
-                (0, utils_1.setEquals)(record.instruments, instruments));
-        });
-    }
-}
-exports.ObservableRegistry = ObservableRegistry;
-//# sourceMappingURL=ObservableRegistry.js.map
-
-/***/ }),
-
-/***/ 4208:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.SyncMetricStorage = void 0;
-const api_1 = __nccwpck_require__(63914);
-const MetricStorage_1 = __nccwpck_require__(44789);
-const DeltaMetricProcessor_1 = __nccwpck_require__(25340);
-const TemporalMetricProcessor_1 = __nccwpck_require__(29938);
-/**
- * Internal interface.
- *
- * Stores and aggregates {@link MetricData} for synchronous instruments.
- */
-class SyncMetricStorage extends MetricStorage_1.MetricStorage {
-    _aggregationCardinalityLimit;
-    _deltaMetricStorage;
-    _temporalMetricStorage;
-    _attributesProcessor;
-    constructor(instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
-        super(instrumentDescriptor);
-        this._aggregationCardinalityLimit = aggregationCardinalityLimit;
-        this._deltaMetricStorage = new DeltaMetricProcessor_1.DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
-        this._temporalMetricStorage = new TemporalMetricProcessor_1.TemporalMetricProcessor(aggregator, collectorHandles);
-        this._attributesProcessor = attributesProcessor;
-        this.hasAttributeProcessor = attributesProcessor !== undefined;
-    }
-    hasAttributeProcessor;
-    record(value, attributes, context, recordTime) {
-        if (this._attributesProcessor !== undefined) {
-            attributes = this._attributesProcessor.process(attributes, context ?? api_1.context.active());
-        }
-        this._deltaMetricStorage.record(value, attributes, recordTime);
-    }
-    /**
-     * Collects the metrics from this storage.
-     *
-     * Note: This is a stateful operation and may reset any interval-related
-     * state for the MetricCollector.
-     */
-    collect(collector, collectionTime) {
-        const accumulations = this._deltaMetricStorage.collect();
-        return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
-    }
-}
-exports.SyncMetricStorage = SyncMetricStorage;
-//# sourceMappingURL=SyncMetricStorage.js.map
-
-/***/ }),
-
-/***/ 29938:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.TemporalMetricProcessor = void 0;
-const AggregationTemporality_1 = __nccwpck_require__(73861);
-const HashMap_1 = __nccwpck_require__(17478);
-/**
- * Internal interface.
- *
- * Provides unique reporting for each collector. Allows synchronous collection
- * of metrics and reports given temporality values.
- */
-class TemporalMetricProcessor {
-    _aggregator;
-    _unreportedAccumulations = new Map();
-    _reportHistory = new Map();
-    constructor(aggregator, collectorHandles) {
-        this._aggregator = aggregator;
-        collectorHandles.forEach(handle => {
-            this._unreportedAccumulations.set(handle, []);
-        });
-    }
-    /**
-     * Builds the {@link MetricData} streams to report against a specific MetricCollector.
-     * @param collector The information of the MetricCollector.
-     * @param collectors The registered collectors.
-     * @param instrumentDescriptor The instrumentation descriptor that these metrics generated with.
-     * @param currentAccumulations The current accumulation of metric data from instruments.
-     * @param collectionTime The current collection timestamp.
-     * @returns The {@link MetricData} points or `null`.
-     */
-    buildMetrics(collector, instrumentDescriptor, currentAccumulations, collectionTime) {
-        this._stashAccumulations(currentAccumulations);
-        const unreportedAccumulations = this._getMergedUnreportedAccumulations(collector);
-        let result = unreportedAccumulations;
-        let aggregationTemporality;
-        // Check our last report time.
-        if (this._reportHistory.has(collector)) {
-            const last = this._reportHistory.get(collector);
-            const lastCollectionTime = last.collectionTime;
-            aggregationTemporality = last.aggregationTemporality;
-            // Use aggregation temporality + instrument to determine if we do a merge or a diff of
-            // previous. We have the following four scenarios:
-            // 1. Cumulative Aggregation (temporality) + Delta recording (sync instrument).
-            //    Here we merge with our last record to get a cumulative aggregation.
-            // 2. Cumulative Aggregation + Cumulative recording (async instrument).
-            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
-            //    Here we merge with our last record to get a cumulative aggregation.
-            // 3. Delta Aggregation + Delta recording
-            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
-            // 4. Delta Aggregation + Cumulative recording.
-            //    Cumulative records are converted to delta recording with DeltaMetricProcessor.
-            //    Calibrate the startTime of metric streams to be the reader's lastCollectionTime.
-            if (aggregationTemporality === AggregationTemporality_1.AggregationTemporality.CUMULATIVE) {
-                // We need to make sure the current delta recording gets merged into the previous cumulative
-                // for the next cumulative recording.
-                result = TemporalMetricProcessor.merge(last.accumulations, unreportedAccumulations, this._aggregator);
-            }
-            else {
-                result = TemporalMetricProcessor.calibrateStartTime(last.accumulations, unreportedAccumulations, lastCollectionTime);
-            }
-        }
-        else {
-            // Call into user code to select aggregation temporality for the instrument.
-            aggregationTemporality = collector.selectAggregationTemporality(instrumentDescriptor.type);
-        }
-        // Update last reported (cumulative) accumulation.
-        this._reportHistory.set(collector, {
-            accumulations: result,
-            collectionTime,
-            aggregationTemporality,
-        });
-        const accumulationRecords = AttributesMapToAccumulationRecords(result);
-        // do not convert to metric data if there is nothing to convert.
-        if (accumulationRecords.length === 0) {
-            return undefined;
-        }
-        return this._aggregator.toMetricData(instrumentDescriptor, aggregationTemporality, accumulationRecords, 
-        /* endTime */ collectionTime);
-    }
-    _stashAccumulations(currentAccumulation) {
-        const registeredCollectors = this._unreportedAccumulations.keys();
-        for (const collector of registeredCollectors) {
-            let stash = this._unreportedAccumulations.get(collector);
-            if (stash === undefined) {
-                stash = [];
-                this._unreportedAccumulations.set(collector, stash);
-            }
-            stash.push(currentAccumulation);
-        }
-    }
-    _getMergedUnreportedAccumulations(collector) {
-        let result = new HashMap_1.AttributeHashMap();
-        const unreportedList = this._unreportedAccumulations.get(collector);
-        this._unreportedAccumulations.set(collector, []);
-        if (unreportedList === undefined) {
-            return result;
-        }
-        for (const it of unreportedList) {
-            result = TemporalMetricProcessor.merge(result, it, this._aggregator);
-        }
-        return result;
-    }
-    static merge(last, current, aggregator) {
-        const result = last;
-        const iterator = current.entries();
-        let next = iterator.next();
-        while (next.done !== true) {
-            const [key, record, hash] = next.value;
-            if (last.has(key, hash)) {
-                const lastAccumulation = last.get(key, hash);
-                // last.has() returned true, lastAccumulation is present.
-                const accumulation = aggregator.merge(lastAccumulation, record);
-                result.set(key, accumulation, hash);
-            }
-            else {
-                result.set(key, record, hash);
-            }
-            next = iterator.next();
-        }
-        return result;
-    }
-    /**
-     * Calibrate the reported metric streams' startTime to lastCollectionTime. Leaves
-     * the new stream to be the initial observation time unchanged.
-     */
-    static calibrateStartTime(last, current, lastCollectionTime) {
-        for (const [key, hash] of last.keys()) {
-            const currentAccumulation = current.get(key, hash);
-            currentAccumulation?.setStartTime(lastCollectionTime);
-        }
-        return current;
-    }
-}
-exports.TemporalMetricProcessor = TemporalMetricProcessor;
-// TypeScript complains about converting 3 elements tuple to AccumulationRecord<T>.
-function AttributesMapToAccumulationRecords(map) {
-    return Array.from(map.entries());
-}
-//# sourceMappingURL=TemporalMetricProcessor.js.map
-
-/***/ }),
-
-/***/ 34743:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.equalsCaseInsensitive = exports.binarySearchUB = exports.setEquals = exports.callWithTimeout = exports.TimeoutError = exports.instrumentationScopeId = exports.hashAttributes = void 0;
-/**
- * Converting the unordered attributes into unique identifier string.
- * @param attributes user provided unordered Attributes.
- */
-function hashAttributes(attributes) {
-    let keys = Object.keys(attributes);
-    if (keys.length === 0)
-        return '';
-    // Return a string that is stable on key orders.
-    keys = keys.sort();
-    return JSON.stringify(keys.map(key => [key, attributes[key]]));
-}
-exports.hashAttributes = hashAttributes;
-/**
- * Converting the instrumentation scope object to a unique identifier string.
- * @param instrumentationScope
- */
-function instrumentationScopeId(instrumentationScope) {
-    return `${instrumentationScope.name}:${instrumentationScope.version ?? ''}:${instrumentationScope.schemaUrl ?? ''}`;
-}
-exports.instrumentationScopeId = instrumentationScopeId;
-/**
- * Error that is thrown on timeouts.
- */
-class TimeoutError extends Error {
-    constructor(message) {
-        super(message);
-        // manually adjust prototype to retain `instanceof` functionality when targeting ES5, see:
-        // https://github.com/Microsoft/TypeScript-wiki/blob/main/Breaking-Changes.md#extending-built-ins-like-error-array-and-map-may-no-longer-work
-        Object.setPrototypeOf(this, TimeoutError.prototype);
-    }
-}
-exports.TimeoutError = TimeoutError;
-/**
- * Adds a timeout to a promise and rejects if the specified timeout has elapsed. Also rejects if the specified promise
- * rejects, and resolves if the specified promise resolves.
- *
- * <p> NOTE: this operation will continue even after it throws a {@link TimeoutError}.
- *
- * @param promise promise to use with timeout.
- * @param timeout the timeout in milliseconds until the returned promise is rejected.
- */
-function callWithTimeout(promise, timeout) {
-    let timeoutHandle;
-    const timeoutPromise = new Promise(function timeoutFunction(_resolve, reject) {
-        timeoutHandle = setTimeout(function timeoutHandler() {
-            reject(new TimeoutError('Operation timed out.'));
-        }, timeout);
-    });
-    return Promise.race([promise, timeoutPromise]).then(result => {
-        clearTimeout(timeoutHandle);
-        return result;
-    }, reason => {
-        clearTimeout(timeoutHandle);
-        throw reason;
-    });
-}
-exports.callWithTimeout = callWithTimeout;
-function setEquals(lhs, rhs) {
-    if (lhs.size !== rhs.size) {
-        return false;
-    }
-    for (const item of lhs) {
-        if (!rhs.has(item)) {
-            return false;
-        }
-    }
-    return true;
-}
-exports.setEquals = setEquals;
-/**
- * Binary search the sorted array to the find upper bound for the value.
- * @param arr
- * @param value
- * @returns
- */
-function binarySearchUB(arr, value) {
-    let lo = 0;
-    let hi = arr.length - 1;
-    let ret = arr.length;
-    while (hi >= lo) {
-        const mid = lo + Math.trunc((hi - lo) / 2);
-        if (arr[mid] < value) {
-            lo = mid + 1;
-        }
-        else {
-            ret = mid;
-            hi = mid - 1;
-        }
-    }
-    return ret;
-}
-exports.binarySearchUB = binarySearchUB;
-function equalsCaseInsensitive(lhs, rhs) {
-    return lhs.toLowerCase() === rhs.toLowerCase();
-}
-exports.equalsCaseInsensitive = equalsCaseInsensitive;
-//# sourceMappingURL=utils.js.map
-
-/***/ }),
-
-/***/ 77698:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.VERSION = void 0;
-// this is autogenerated file, see scripts/version-update.js
-exports.VERSION = '2.11.0';
-//# sourceMappingURL=version.js.map
-
-/***/ }),
-
-/***/ 18424:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.DEFAULT_AGGREGATION = exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = exports.HISTOGRAM_AGGREGATION = exports.LAST_VALUE_AGGREGATION = exports.SUM_AGGREGATION = exports.DROP_AGGREGATION = exports.DefaultAggregation = exports.ExponentialHistogramAggregation = exports.ExplicitBucketHistogramAggregation = exports.HistogramAggregation = exports.LastValueAggregation = exports.SumAggregation = exports.DropAggregation = void 0;
-const api = __nccwpck_require__(63914);
-const aggregator_1 = __nccwpck_require__(7114);
-const MetricData_1 = __nccwpck_require__(77909);
-/**
- * The default drop aggregation.
- */
-class DropAggregation {
-    static DEFAULT_INSTANCE = new aggregator_1.DropAggregator();
-    createAggregator(_instrument) {
-        return DropAggregation.DEFAULT_INSTANCE;
-    }
-}
-exports.DropAggregation = DropAggregation;
-/**
- * The default sum aggregation.
- */
-class SumAggregation {
-    static MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(true);
-    static NON_MONOTONIC_INSTANCE = new aggregator_1.SumAggregator(false);
-    createAggregator(instrument) {
-        switch (instrument.type) {
-            case MetricData_1.InstrumentType.COUNTER:
-            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
-            case MetricData_1.InstrumentType.HISTOGRAM: {
-                return SumAggregation.MONOTONIC_INSTANCE;
-            }
-            default: {
-                return SumAggregation.NON_MONOTONIC_INSTANCE;
-            }
-        }
-    }
-}
-exports.SumAggregation = SumAggregation;
-/**
- * The default last value aggregation.
- */
-class LastValueAggregation {
-    static DEFAULT_INSTANCE = new aggregator_1.LastValueAggregator();
-    createAggregator(_instrument) {
-        return LastValueAggregation.DEFAULT_INSTANCE;
-    }
-}
-exports.LastValueAggregation = LastValueAggregation;
-/**
- * The default histogram aggregation.
-
- */
-class HistogramAggregation {
-    static DEFAULT_INSTANCE = new aggregator_1.HistogramAggregator([0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000], true);
-    createAggregator(_instrument) {
-        return HistogramAggregation.DEFAULT_INSTANCE;
-    }
-}
-exports.HistogramAggregation = HistogramAggregation;
-/**
- * The explicit bucket histogram aggregation.
- */
-class ExplicitBucketHistogramAggregation {
-    _boundaries;
-    _recordMinMax;
-    /**
-     * @param boundaries the bucket boundaries of the histogram aggregation
-     * @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
-     */
-    constructor(boundaries, recordMinMax = true) {
-        if (boundaries == null) {
-            throw new Error('ExplicitBucketHistogramAggregation should be created with explicit boundaries, if a single bucket histogram is required, please pass an empty array');
-        }
-        // Copy the boundaries array for modification.
-        boundaries = boundaries.concat();
-        // We need to an ordered set to be able to correctly compute count for each
-        // boundary since we'll iterate on each in order.
-        boundaries = boundaries.sort((a, b) => a - b);
-        // Remove all Infinity from the boundaries.
-        const minusInfinityIndex = boundaries.lastIndexOf(-Infinity);
-        let infinityIndex = boundaries.indexOf(Infinity);
-        if (infinityIndex === -1) {
-            infinityIndex = undefined;
-        }
-        this._boundaries = boundaries.slice(minusInfinityIndex + 1, infinityIndex);
-        this._recordMinMax = recordMinMax;
-    }
-    createAggregator(_instrument) {
-        return new aggregator_1.HistogramAggregator(this._boundaries, this._recordMinMax);
-    }
-}
-exports.ExplicitBucketHistogramAggregation = ExplicitBucketHistogramAggregation;
-class ExponentialHistogramAggregation {
-    _maxSize;
-    _recordMinMax;
-    constructor(maxSize = 160, recordMinMax = true) {
-        this._maxSize = maxSize;
-        this._recordMinMax = recordMinMax;
-    }
-    createAggregator(_instrument) {
-        return new aggregator_1.ExponentialHistogramAggregator(this._maxSize, this._recordMinMax);
-    }
-}
-exports.ExponentialHistogramAggregation = ExponentialHistogramAggregation;
-/**
- * The default aggregation.
- */
-class DefaultAggregation {
-    _resolve(instrument) {
-        // cast to unknown to disable complaints on the (unreachable) fallback.
-        switch (instrument.type) {
-            case MetricData_1.InstrumentType.COUNTER:
-            case MetricData_1.InstrumentType.UP_DOWN_COUNTER:
-            case MetricData_1.InstrumentType.OBSERVABLE_COUNTER:
-            case MetricData_1.InstrumentType.OBSERVABLE_UP_DOWN_COUNTER: {
-                return exports.SUM_AGGREGATION;
-            }
-            case MetricData_1.InstrumentType.GAUGE:
-            case MetricData_1.InstrumentType.OBSERVABLE_GAUGE: {
-                return exports.LAST_VALUE_AGGREGATION;
-            }
-            case MetricData_1.InstrumentType.HISTOGRAM: {
-                if (instrument.advice.explicitBucketBoundaries) {
-                    return new ExplicitBucketHistogramAggregation(instrument.advice.explicitBucketBoundaries);
-                }
-                return exports.HISTOGRAM_AGGREGATION;
-            }
-        }
-        api.diag.warn(`Unable to recognize instrument type: ${instrument.type}`);
-        return exports.DROP_AGGREGATION;
-    }
-    createAggregator(instrument) {
-        return this._resolve(instrument).createAggregator(instrument);
-    }
-}
-exports.DefaultAggregation = DefaultAggregation;
-exports.DROP_AGGREGATION = new DropAggregation();
-exports.SUM_AGGREGATION = new SumAggregation();
-exports.LAST_VALUE_AGGREGATION = new LastValueAggregation();
-exports.HISTOGRAM_AGGREGATION = new HistogramAggregation();
-exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = new ExponentialHistogramAggregation();
-exports.DEFAULT_AGGREGATION = new DefaultAggregation();
-//# sourceMappingURL=Aggregation.js.map
-
-/***/ }),
-
-/***/ 34729:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.toAggregation = exports.AggregationType = void 0;
-const Aggregation_1 = __nccwpck_require__(18424);
-var AggregationType;
-(function (AggregationType) {
-    AggregationType[AggregationType["DEFAULT"] = 0] = "DEFAULT";
-    AggregationType[AggregationType["DROP"] = 1] = "DROP";
-    AggregationType[AggregationType["SUM"] = 2] = "SUM";
-    AggregationType[AggregationType["LAST_VALUE"] = 3] = "LAST_VALUE";
-    AggregationType[AggregationType["EXPLICIT_BUCKET_HISTOGRAM"] = 4] = "EXPLICIT_BUCKET_HISTOGRAM";
-    AggregationType[AggregationType["EXPONENTIAL_HISTOGRAM"] = 5] = "EXPONENTIAL_HISTOGRAM";
-})(AggregationType || (exports.AggregationType = AggregationType = {}));
-function toAggregation(option) {
-    switch (option.type) {
-        case AggregationType.DEFAULT:
-            return Aggregation_1.DEFAULT_AGGREGATION;
-        case AggregationType.DROP:
-            return Aggregation_1.DROP_AGGREGATION;
-        case AggregationType.SUM:
-            return Aggregation_1.SUM_AGGREGATION;
-        case AggregationType.LAST_VALUE:
-            return Aggregation_1.LAST_VALUE_AGGREGATION;
-        case AggregationType.EXPONENTIAL_HISTOGRAM: {
-            const expOption = option;
-            return new Aggregation_1.ExponentialHistogramAggregation(expOption.options?.maxSize, expOption.options?.recordMinMax);
-        }
-        case AggregationType.EXPLICIT_BUCKET_HISTOGRAM: {
-            const expOption = option;
-            if (expOption.options == null) {
-                return Aggregation_1.HISTOGRAM_AGGREGATION;
-            }
-            else {
-                return new Aggregation_1.ExplicitBucketHistogramAggregation(expOption.options?.boundaries, expOption.options?.recordMinMax);
-            }
-        }
-        default:
-            throw new Error('Unsupported Aggregation');
-    }
-}
-exports.toAggregation = toAggregation;
-//# sourceMappingURL=AggregationOption.js.map
-
-/***/ }),
-
-/***/ 14433:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.createMultiAttributesProcessor = exports.createNoopAttributesProcessor = void 0;
-class NoopAttributesProcessor {
-    process(incoming, _context) {
-        return incoming;
-    }
-}
-class MultiAttributesProcessor {
-    _processors;
-    constructor(processors) {
-        this._processors = processors;
-    }
-    process(incoming, context) {
-        let filteredAttributes = incoming;
-        for (const processor of this._processors) {
-            filteredAttributes = processor.process(filteredAttributes, context);
-        }
-        return filteredAttributes;
-    }
-}
-class AllowListProcessor {
-    _allowedAttributeNames;
-    constructor(allowedAttributeNames) {
-        this._allowedAttributeNames = new Set(allowedAttributeNames);
-    }
-    process(incoming, _context) {
-        const filteredAttributes = {};
-        for (const attributeName in incoming) {
-            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
-                this._allowedAttributeNames.has(attributeName)) {
-                filteredAttributes[attributeName] = incoming[attributeName];
-            }
-        }
-        return filteredAttributes;
-    }
-}
-class DenyListProcessor {
-    _deniedAttributeNames;
-    constructor(deniedAttributeNames) {
-        this._deniedAttributeNames = new Set(deniedAttributeNames);
-    }
-    process(incoming, _context) {
-        const filteredAttributes = {};
-        for (const attributeName in incoming) {
-            if (Object.prototype.hasOwnProperty.call(incoming, attributeName) &&
-                !this._deniedAttributeNames.has(attributeName)) {
-                filteredAttributes[attributeName] = incoming[attributeName];
-            }
-        }
-        return filteredAttributes;
-    }
-}
-/**
- * @internal
- *
- * Create an {@link IAttributesProcessor} that acts as a simple pass-through for attributes.
- */
-function createNoopAttributesProcessor() {
-    return NOOP;
-}
-exports.createNoopAttributesProcessor = createNoopAttributesProcessor;
-/**
- * @internal
- *
- * Create an {@link IAttributesProcessor} that applies all processors from the provided list in order.
- *
- * @param processors Processors to apply in order.
- */
-function createMultiAttributesProcessor(processors) {
-    return new MultiAttributesProcessor(processors);
-}
-exports.createMultiAttributesProcessor = createMultiAttributesProcessor;
-/**
- * Create an {@link IAttributesProcessor} that filters by allowed attribute names and drops any names that are not in the
- * allow list.
- */
-function createAllowListAttributesProcessor(attributeAllowList) {
-    return new AllowListProcessor(attributeAllowList);
-}
-exports.createAllowListAttributesProcessor = createAllowListAttributesProcessor;
-/**
- * Create an {@link IAttributesProcessor} that drops attributes based on the names provided in the deny list
- */
-function createDenyListAttributesProcessor(attributeDenyList) {
-    return new DenyListProcessor(attributeDenyList);
-}
-exports.createDenyListAttributesProcessor = createDenyListAttributesProcessor;
-const NOOP = new NoopAttributesProcessor();
-//# sourceMappingURL=AttributesProcessor.js.map
-
-/***/ }),
-
-/***/ 21260:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.InstrumentSelector = void 0;
-const Predicate_1 = __nccwpck_require__(50763);
-class InstrumentSelector {
-    _nameFilter;
-    _type;
-    _unitFilter;
-    constructor(criteria) {
-        this._nameFilter = new Predicate_1.PatternPredicate(criteria?.name ?? '*');
-        this._type = criteria?.type;
-        this._unitFilter = new Predicate_1.ExactPredicate(criteria?.unit);
-    }
-    getType() {
-        return this._type;
-    }
-    getNameFilter() {
-        return this._nameFilter;
-    }
-    getUnitFilter() {
-        return this._unitFilter;
-    }
-}
-exports.InstrumentSelector = InstrumentSelector;
-//# sourceMappingURL=InstrumentSelector.js.map
-
-/***/ }),
-
-/***/ 14874:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MeterSelector = void 0;
-const Predicate_1 = __nccwpck_require__(50763);
-class MeterSelector {
-    _nameFilter;
-    _versionFilter;
-    _schemaUrlFilter;
-    constructor(criteria) {
-        this._nameFilter = new Predicate_1.ExactPredicate(criteria?.name);
-        this._versionFilter = new Predicate_1.ExactPredicate(criteria?.version);
-        this._schemaUrlFilter = new Predicate_1.ExactPredicate(criteria?.schemaUrl);
-    }
-    getNameFilter() {
-        return this._nameFilter;
-    }
-    /**
-     * TODO: semver filter? no spec yet.
-     */
-    getVersionFilter() {
-        return this._versionFilter;
-    }
-    getSchemaUrlFilter() {
-        return this._schemaUrlFilter;
-    }
-}
-exports.MeterSelector = MeterSelector;
-//# sourceMappingURL=MeterSelector.js.map
-
-/***/ }),
-
-/***/ 50763:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ExactPredicate = exports.PatternPredicate = void 0;
-// https://tc39.es/proposal-regex-escaping
-// escape ^ $ \ .  + ? ( ) [ ] { } |
-// do not need to escape * as we interpret it as wildcard
-const ESCAPE = /[\^$\\.+?()[\]{}|]/g;
-/**
- * Wildcard pattern predicate, supports patterns like `*`, `foo*`, `*bar`.
- */
-class PatternPredicate {
-    _matchAll;
-    _regexp;
-    constructor(pattern) {
-        if (pattern === '*') {
-            this._matchAll = true;
-            this._regexp = /.*/;
-        }
-        else {
-            this._matchAll = false;
-            this._regexp = new RegExp(PatternPredicate.escapePattern(pattern));
-        }
-    }
-    match(str) {
-        if (this._matchAll) {
-            return true;
-        }
-        return this._regexp.test(str);
-    }
-    static escapePattern(pattern) {
-        return `^${pattern.replace(ESCAPE, '\\$&').replace('*', '.*')}$`;
-    }
-    static hasWildcard(pattern) {
-        return pattern.includes('*');
-    }
-}
-exports.PatternPredicate = PatternPredicate;
-class ExactPredicate {
-    _matchAll;
-    _pattern;
-    constructor(pattern) {
-        this._matchAll = pattern === undefined;
-        this._pattern = pattern;
-    }
-    match(str) {
-        if (this._matchAll) {
-            return true;
-        }
-        if (str === this._pattern) {
-            return true;
-        }
-        return false;
-    }
-}
-exports.ExactPredicate = ExactPredicate;
-//# sourceMappingURL=Predicate.js.map
-
-/***/ }),
-
-/***/ 79026:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.getConflictResolutionRecipe = exports.getDescriptionResolutionRecipe = exports.getTypeConflictResolutionRecipe = exports.getUnitConflictResolutionRecipe = exports.getValueTypeConflictResolutionRecipe = exports.getIncompatibilityDetails = void 0;
-function getIncompatibilityDetails(existing, otherDescriptor) {
-    let incompatibility = '';
-    if (existing.unit !== otherDescriptor.unit) {
-        incompatibility += `\t- Unit '${existing.unit}' does not match '${otherDescriptor.unit}'\n`;
-    }
-    if (existing.type !== otherDescriptor.type) {
-        incompatibility += `\t- Type '${existing.type}' does not match '${otherDescriptor.type}'\n`;
-    }
-    if (existing.valueType !== otherDescriptor.valueType) {
-        incompatibility += `\t- Value Type '${existing.valueType}' does not match '${otherDescriptor.valueType}'\n`;
-    }
-    if (existing.description !== otherDescriptor.description) {
-        incompatibility += `\t- Description '${existing.description}' does not match '${otherDescriptor.description}'\n`;
-    }
-    return incompatibility;
-}
-exports.getIncompatibilityDetails = getIncompatibilityDetails;
-function getValueTypeConflictResolutionRecipe(existing, otherDescriptor) {
-    return `\t- use valueType '${existing.valueType}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
-}
-exports.getValueTypeConflictResolutionRecipe = getValueTypeConflictResolutionRecipe;
-function getUnitConflictResolutionRecipe(existing, otherDescriptor) {
-    return `\t- use unit '${existing.unit}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
-}
-exports.getUnitConflictResolutionRecipe = getUnitConflictResolutionRecipe;
-function getTypeConflictResolutionRecipe(existing, otherDescriptor) {
-    const selector = {
-        name: otherDescriptor.name,
-        type: otherDescriptor.type,
-        unit: otherDescriptor.unit,
-    };
-    const selectorString = JSON.stringify(selector);
-    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'`;
-}
-exports.getTypeConflictResolutionRecipe = getTypeConflictResolutionRecipe;
-function getDescriptionResolutionRecipe(existing, otherDescriptor) {
-    const selector = {
-        name: otherDescriptor.name,
-        type: otherDescriptor.type,
-        unit: otherDescriptor.unit,
-    };
-    const selectorString = JSON.stringify(selector);
-    return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'
-    \t- OR - create a new view with the name ${existing.name} and description '${existing.description}' and InstrumentSelector ${selectorString}
-    \t- OR - create a new view with the name ${otherDescriptor.name} and description '${existing.description}' and InstrumentSelector ${selectorString}`;
-}
-exports.getDescriptionResolutionRecipe = getDescriptionResolutionRecipe;
-function getConflictResolutionRecipe(existing, otherDescriptor) {
-    // Conflicts that cannot be solved via views.
-    if (existing.valueType !== otherDescriptor.valueType) {
-        return getValueTypeConflictResolutionRecipe(existing, otherDescriptor);
-    }
-    if (existing.unit !== otherDescriptor.unit) {
-        return getUnitConflictResolutionRecipe(existing, otherDescriptor);
-    }
-    // Conflicts that can be solved via views.
-    if (existing.type !== otherDescriptor.type) {
-        // this will automatically solve possible description conflicts.
-        return getTypeConflictResolutionRecipe(existing, otherDescriptor);
-    }
-    if (existing.description !== otherDescriptor.description) {
-        return getDescriptionResolutionRecipe(existing, otherDescriptor);
-    }
-    return '';
-}
-exports.getConflictResolutionRecipe = getConflictResolutionRecipe;
-//# sourceMappingURL=RegistrationConflicts.js.map
-
-/***/ }),
-
-/***/ 21037:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.View = void 0;
-const Predicate_1 = __nccwpck_require__(50763);
-const AttributesProcessor_1 = __nccwpck_require__(14433);
-const InstrumentSelector_1 = __nccwpck_require__(21260);
-const MeterSelector_1 = __nccwpck_require__(14874);
-const AggregationOption_1 = __nccwpck_require__(34729);
-function isSelectorNotProvided(options) {
-    return (options.instrumentName == null &&
-        options.instrumentType == null &&
-        options.instrumentUnit == null &&
-        options.meterName == null &&
-        options.meterVersion == null &&
-        options.meterSchemaUrl == null);
-}
-function validateViewOptions(viewOptions) {
-    // If no criteria is provided, the SDK SHOULD treat it as an error.
-    // It is recommended that the SDK implementations fail fast.
-    if (isSelectorNotProvided(viewOptions)) {
-        throw new Error('Cannot create view with no selector arguments supplied');
-    }
-    // the SDK SHOULD NOT allow Views with a specified name to be declared with instrument selectors that
-    // may select more than one instrument (e.g. wild card instrument name) in the same Meter.
-    if (viewOptions.name != null &&
-        (viewOptions?.instrumentName == null ||
-            Predicate_1.PatternPredicate.hasWildcard(viewOptions.instrumentName))) {
-        throw new Error('Views with a specified name must be declared with an instrument selector that selects at most one instrument per meter.');
-    }
-}
-/**
- * Can be passed to a {@link MeterProvider} to select instruments and alter their metric stream.
- */
-class View {
-    name;
-    description;
-    aggregation;
-    attributesProcessor;
-    instrumentSelector;
-    meterSelector;
-    aggregationCardinalityLimit;
-    /**
-     * Create a new {@link View} instance.
-     *
-     * Parameters can be categorized as two types:
-     *  Instrument selection criteria: Used to describe the instrument(s) this view will be applied to.
-     *  Will be treated as additive (the Instrument has to meet all the provided criteria to be selected).
-     *
-     *  Metric stream altering: Alter the metric stream of instruments selected by instrument selection criteria.
-     *
-     * @param viewOptions {@link ViewOptions} for altering the metric stream and instrument selection.
-     * @param viewOptions.name
-     * Alters the metric stream:
-     *  This will be used as the name of the metrics stream.
-     *  If not provided, the original Instrument name will be used.
-     * @param viewOptions.description
-     * Alters the metric stream:
-     *  This will be used as the description of the metrics stream.
-     *  If not provided, the original Instrument description will be used by default.
-     * @param viewOptions.attributesProcessors
-     * Alters the metric stream:
-     *  If provided, the attributes will be modified as defined by the added processors.
-     *  If not provided, all attribute keys will be used by default.
-     * @param viewOptions.aggregationCardinalityLimit
-     * Alters the metric stream:
-     *  Sets a limit on the number of unique attribute combinations (cardinality) that can be aggregated.
-     *  If not provided, the default limit of 2000 will be used.
-     * @param viewOptions.aggregation
-     * Alters the metric stream:
-     *  Alters the {@link Aggregation} of the metric stream.
-     * @param viewOptions.instrumentName
-     * Instrument selection criteria:
-     *  Original name of the Instrument(s) with wildcard support.
-     * @param viewOptions.instrumentType
-     * Instrument selection criteria:
-     *  The original type of the Instrument(s).
-     * @param viewOptions.instrumentUnit
-     * Instrument selection criteria:
-     *  The unit of the Instrument(s).
-     * @param viewOptions.meterName
-     * Instrument selection criteria:
-     *  The name of the Meter. No wildcard support, name must match the meter exactly.
-     * @param viewOptions.meterVersion
-     * Instrument selection criteria:
-     *  The version of the Meter. No wildcard support, version must match exactly.
-     * @param viewOptions.meterSchemaUrl
-     * Instrument selection criteria:
-     *  The schema URL of the Meter. No wildcard support, schema URL must match exactly.
-     *
-     * @example
-     * // Create a view that changes the Instrument 'my.instrument' to use to an
-     * // ExplicitBucketHistogramAggregation with the boundaries [20, 30, 40]
-     * new View({
-     *   aggregation: new ExplicitBucketHistogramAggregation([20, 30, 40]),
-     *   instrumentName: 'my.instrument'
-     * })
-     */
-    constructor(viewOptions) {
-        validateViewOptions(viewOptions);
-        // Create multi-processor if attributesProcessors are defined.
-        if (viewOptions.attributesProcessors != null) {
-            this.attributesProcessor = (0, AttributesProcessor_1.createMultiAttributesProcessor)(viewOptions.attributesProcessors);
-        }
-        else {
-            this.attributesProcessor = (0, AttributesProcessor_1.createNoopAttributesProcessor)();
-        }
-        this.name = viewOptions.name;
-        this.description = viewOptions.description;
-        this.aggregation = (0, AggregationOption_1.toAggregation)(viewOptions.aggregation ?? { type: AggregationOption_1.AggregationType.DEFAULT });
-        this.instrumentSelector = new InstrumentSelector_1.InstrumentSelector({
-            name: viewOptions.instrumentName,
-            type: viewOptions.instrumentType,
-            unit: viewOptions.instrumentUnit,
-        });
-        this.meterSelector = new MeterSelector_1.MeterSelector({
-            name: viewOptions.meterName,
-            version: viewOptions.meterVersion,
-            schemaUrl: viewOptions.meterSchemaUrl,
-        });
-        this.aggregationCardinalityLimit = viewOptions.aggregationCardinalityLimit;
-    }
-}
-exports.View = View;
-//# sourceMappingURL=View.js.map
-
-/***/ }),
-
-/***/ 41218:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ViewRegistry = void 0;
-class ViewRegistry {
-    _registeredViews = [];
-    addView(view) {
-        this._registeredViews.push(view);
-    }
-    findViews(instrument, meter) {
-        const views = this._registeredViews.filter(registeredView => {
-            return (this._matchInstrument(registeredView.instrumentSelector, instrument) &&
-                this._matchMeter(registeredView.meterSelector, meter));
-        });
-        return views;
-    }
-    _matchInstrument(selector, instrument) {
-        return ((selector.getType() === undefined ||
-            instrument.type === selector.getType()) &&
-            selector.getNameFilter().match(instrument.name) &&
-            selector.getUnitFilter().match(instrument.unit));
-    }
-    _matchMeter(selector, meter) {
-        return (selector.getNameFilter().match(meter.name) &&
-            (meter.version === undefined ||
-                selector.getVersionFilter().match(meter.version)) &&
-            (meter.schemaUrl === undefined ||
-                selector.getSchemaUrlFilter().match(meter.schemaUrl)));
-    }
-}
-exports.ViewRegistry = ViewRegistry;
-//# sourceMappingURL=ViewRegistry.js.map
 
 /***/ }),
 
@@ -85630,8 +90324,4118 @@ const createTrace = async (results) => {
 var build_src = __nccwpck_require__(75647);
 // EXTERNAL MODULE: ./node_modules/@opentelemetry/exporter-metrics-otlp-proto/build/src/index.js
 var exporter_metrics_otlp_proto_build_src = __nccwpck_require__(8458);
-// EXTERNAL MODULE: ./node_modules/@opentelemetry/sdk-metrics/build/src/index.js
-var sdk_metrics_build_src = __nccwpck_require__(89174);
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/utils.mjs
+//#region src/utils.ts
+/**
+* Converting the unordered attributes into unique identifier string.
+* @param attributes user provided unordered Attributes.
+*/
+function hashAttributes(attributes) {
+	let keys = Object.keys(attributes);
+	if (keys.length === 0) return "";
+	keys = keys.sort();
+	return JSON.stringify(keys.map((key) => [key, attributes[key]]));
+}
+/**
+* Converting the instrumentation scope object to a unique identifier string.
+* @param instrumentationScope
+*/
+function instrumentationScopeId(instrumentationScope) {
+	return `${instrumentationScope.name}:${instrumentationScope.version ?? ""}:${instrumentationScope.schemaUrl ?? ""}`;
+}
+/**
+* Error that is thrown on timeouts.
+*/
+var TimeoutError = class TimeoutError extends Error {
+	constructor(message) {
+		super(message);
+		Object.setPrototypeOf(this, TimeoutError.prototype);
+	}
+};
+/**
+* Adds a timeout to a promise and rejects if the specified timeout has elapsed. Also rejects if the specified promise
+* rejects, and resolves if the specified promise resolves.
+*
+* <p> NOTE: this operation will continue even after it throws a {@link TimeoutError}.
+*
+* @param promise promise to use with timeout.
+* @param timeout the timeout in milliseconds until the returned promise is rejected.
+*/
+function callWithTimeout(promise, timeout) {
+	let timeoutHandle;
+	const timeoutPromise = new Promise(function timeoutFunction(_resolve, reject) {
+		timeoutHandle = setTimeout(function timeoutHandler() {
+			reject(new TimeoutError("Operation timed out."));
+		}, timeout);
+	});
+	return Promise.race([promise, timeoutPromise]).then((result) => {
+		clearTimeout(timeoutHandle);
+		return result;
+	}, (reason) => {
+		clearTimeout(timeoutHandle);
+		throw reason;
+	});
+}
+function setEquals(lhs, rhs) {
+	if (lhs.size !== rhs.size) return false;
+	for (const item of lhs) if (!rhs.has(item)) return false;
+	return true;
+}
+/**
+* Binary search the sorted array to the find upper bound for the value.
+* @param arr
+* @param value
+* @returns
+*/
+function binarySearchUB(arr, value) {
+	let lo = 0;
+	let hi = arr.length - 1;
+	let ret = arr.length;
+	while (hi >= lo) {
+		const mid = lo + Math.trunc((hi - lo) / 2);
+		if (arr[mid] < value) lo = mid + 1;
+		else {
+			ret = mid;
+			hi = mid - 1;
+		}
+	}
+	return ret;
+}
+function equalsCaseInsensitive(lhs, rhs) {
+	return lhs.toLowerCase() === rhs.toLowerCase();
+}
+//#endregion
+
+
+//# sourceMappingURL=utils.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/export/AggregationSelector.mjs
+
+
+//#region src/export/AggregationSelector.ts
+const DEFAULT_AGGREGATION_SELECTOR = (_instrumentType) => {
+	return { type: 0 };
+};
+const DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = (_instrumentType) => 1;
+//#endregion
+
+
+//# sourceMappingURL=AggregationSelector.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/semconv.mjs
+//#region src/semconv.ts
+/**
+* A name uniquely identifying the instance of the OpenTelemetry component within its containing SDK instance.
+*
+* @example otlp_grpc_span_exporter/0
+* @example custom-name
+*
+* @note Implementations **SHOULD** ensure a low cardinality for this attribute, even across application or SDK restarts.
+* E.g. implementations **MUST NOT** use UUIDs as values for this attribute.
+*
+* Implementations **MAY** achieve these goals by following a `<otel.component.type>/<instance-counter>` pattern, e.g. `batching_span_processor/0`.
+* Hereby `otel.component.type` refers to the corresponding attribute value of the component.
+*
+* The value of `instance-counter` **MAY** be automatically assigned by the component and uniqueness within the enclosing SDK instance **MUST** be guaranteed.
+* For example, `<instance-counter>` **MAY** be implemented by using a monotonically increasing counter (starting with `0`), which is incremented every time an
+* instance of the given component type is started.
+*
+* With this implementation, for example the first Batching Span Processor would have `batching_span_processor/0`
+* as `otel.component.name`, the second one `batching_span_processor/1` and so on.
+* These values will therefore be reused in the case of an application restart.
+*
+* @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+*/
+const ATTR_OTEL_COMPONENT_NAME = "otel.component.name";
+/**
+* A name identifying the type of the OpenTelemetry component.
+*
+* @example batching_span_processor
+* @example com.example.MySpanExporter
+*
+* @note If none of the standardized values apply, implementations **SHOULD** use the language-defined name of the type.
+* E.g. for Java the fully qualified classname **SHOULD** be used in this case.
+*
+* @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+*/
+const ATTR_OTEL_COMPONENT_TYPE = "otel.component.type";
+/**
+* Enum value "periodic_metric_reader" for attribute {@link ATTR_OTEL_COMPONENT_TYPE}.
+*
+* The builtin SDK periodically exporting metric reader
+*
+* @experimental This enum value is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+*/
+const OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = "periodic_metric_reader";
+/**
+* The duration of the collect operation of the metric reader.
+*
+* @note For successful collections, `error.type` **MUST NOT** be set. For failed collections, `error.type` **SHOULD** contain the failure cause.
+* It can happen that metrics collection is successful for some MetricProducers, while others fail. In that case `error.type` **SHOULD** be set to any of the failure causes.
+*
+* @experimental This metric is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+*/
+const METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = "otel.sdk.metric_reader.collection.duration";
+/**
+* Describes a class of error the operation ended with.
+*
+* @example timeout
+* @example java.net.UnknownHostException
+* @example server_certificate_invalid
+* @example 500
+*
+* @note The `error.type` **SHOULD** be predictable, and **SHOULD** have low cardinality.
+*
+* When `error.type` is set to a type (e.g., an exception type), its
+* canonical class name identifying the type within the artifact **SHOULD** be used.
+*
+* Instrumentations **SHOULD** document the list of errors they report.
+*
+* The cardinality of `error.type` within one instrumentation library **SHOULD** be low.
+* Telemetry consumers that aggregate data from multiple instrumentation libraries and applications
+* should be prepared for `error.type` to have high cardinality at query time when no
+* additional filters are applied.
+*
+* If the operation has completed successfully, instrumentations **SHOULD NOT** set `error.type`.
+*
+* If a specific domain defines its own set of error identifiers (such as HTTP or RPC status codes),
+* it's **RECOMMENDED** to:
+*
+*   - Use a domain-specific attribute
+*   - Set `error.type` to capture all errors, regardless of whether they are defined within the domain-specific set or not.
+*/
+const ATTR_ERROR_TYPE = "error.type";
+//#endregion
+
+
+//# sourceMappingURL=semconv.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/export/MetricReaderMetrics.mjs
+
+//#region src/export/MetricReaderMetrics.ts
+const componentCounter = /* @__PURE__ */ new Map();
+/**
+* Generates `otel.sdk.metric_reader.*` self-observability metrics.
+* https://opentelemetry.io/docs/specs/semconv/otel/sdk-metrics/#metric-otelsdkmetric_readercollectionduration
+*/
+var MetricReaderMetrics = class {
+	collectionDuration;
+	standardAttrs;
+	constructor(componentType, meter) {
+		const counter = componentCounter.get(componentType) ?? 0;
+		componentCounter.set(componentType, counter + 1);
+		this.standardAttrs = {
+			[ATTR_OTEL_COMPONENT_TYPE]: componentType,
+			[ATTR_OTEL_COMPONENT_NAME]: `${componentType}/${counter}`
+		};
+		this.collectionDuration = meter.createHistogram(METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION, {
+			unit: "s",
+			description: "The duration of the collect operation of the metric reader.",
+			advice: { explicitBucketBoundaries: [] }
+		});
+	}
+	recordCollection(durationSecs, error) {
+		const attrs = error ? {
+			...this.standardAttrs,
+			[ATTR_ERROR_TYPE]: error
+		} : this.standardAttrs;
+		this.collectionDuration.record(durationSecs, attrs);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MetricReaderMetrics.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/version.mjs
+//#region src/version.ts
+const dist_version_VERSION = "3.0.0";
+//#endregion
+
+
+//# sourceMappingURL=version.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/common/time.mjs
+//#region src/common/time.ts
+const NANOSECOND_DIGITS = 9;
+const MILLISECONDS_TO_NANOSECONDS = Math.pow(10, 6);
+const SECOND_TO_NANOSECONDS = Math.pow(10, NANOSECOND_DIGITS);
+/**
+* Converts a number of milliseconds from epoch to HrTime([seconds, remainder in nanoseconds]).
+* @param epochMillis
+*/
+function millisToHrTime(epochMillis) {
+	const epochSeconds = epochMillis / 1e3;
+	return [Math.trunc(epochSeconds), Math.round(epochMillis % 1e3 * MILLISECONDS_TO_NANOSECONDS)];
+}
+/**
+* Returns an hrtime calculated via performance component.
+* @param performanceNow
+*/
+function hrTime(performanceNow) {
+	return addHrTimes(millisToHrTime(performance.timeOrigin), millisToHrTime(typeof performanceNow === "number" ? performanceNow : performance.now()));
+}
+/**
+*
+* Converts a TimeInput to an HrTime, defaults to _hrtime().
+* @param time
+*/
+function timeInputToHrTime(time) {
+	if (isTimeInputHrTime(time)) return time;
+	else if (typeof time === "number") {
+		if (time < performance.timeOrigin / 2) return hrTime(time);
+		else return millisToHrTime(time);
+	} else if (time instanceof Date) return millisToHrTime(time.getTime());
+	else throw TypeError("Invalid input type");
+}
+/**
+* Returns a duration of two hrTime.
+* @param startTime
+* @param endTime
+*/
+function hrTimeDuration(startTime, endTime) {
+	let seconds = endTime[0] - startTime[0];
+	let nanos = endTime[1] - startTime[1];
+	if (nanos < 0) {
+		seconds -= 1;
+		nanos += SECOND_TO_NANOSECONDS;
+	}
+	return [seconds, nanos];
+}
+/**
+* Convert hrTime to timestamp, for example "2019-05-14T17:00:00.000123456Z"
+* @param time
+*/
+function hrTimeToTimeStamp(time) {
+	const precision = NANOSECOND_DIGITS;
+	const tmp = `${"0".repeat(precision)}${time[1]}Z`;
+	const nanoString = tmp.substring(tmp.length - precision - 1);
+	return (/* @__PURE__ */ new Date(time[0] * 1e3)).toISOString().replace("000Z", nanoString);
+}
+/**
+* Convert hrTime to nanoseconds.
+* @param time
+*/
+function hrTimeToNanoseconds(time) {
+	return time[0] * SECOND_TO_NANOSECONDS + time[1];
+}
+/**
+* Convert hrTime to microseconds.
+* @param time
+*/
+function hrTimeToMicroseconds(time) {
+	return time[0] * 1e6 + time[1] / 1e3;
+}
+/**
+* Convert hrTime to milliseconds.
+* @param time
+*/
+function hrTimeToMilliseconds(time) {
+	return time[0] * 1e3 + time[1] / 1e6;
+}
+/**
+* Convert hrTime to seconds.
+* @param time
+*/
+function hrTimeToSeconds(time) {
+	return time[0] + time[1] / SECOND_TO_NANOSECONDS;
+}
+/**
+* check if time is HrTime
+* @param value
+*/
+function isTimeInputHrTime(value) {
+	return Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number";
+}
+/**
+* check if input value is a correct types.TimeInput
+* @param value
+*/
+function isTimeInput(value) {
+	return isTimeInputHrTime(value) || typeof value === "number" || value instanceof Date;
+}
+/**
+* Given 2 HrTime formatted times, return their sum as an HrTime.
+*/
+function addHrTimes(time1, time2) {
+	const out = [time1[0] + time2[0], time1[1] + time2[1]];
+	if (out[1] >= SECOND_TO_NANOSECONDS) {
+		out[1] -= SECOND_TO_NANOSECONDS;
+		out[0] += 1;
+	}
+	return out;
+}
+//#endregion
+
+
+//# sourceMappingURL=time.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/export/MetricReader.mjs
+
+
+
+
+
+
+//#region src/export/MetricReader.ts
+/**
+* A registered reader of metrics that, when linked to a {@link MetricProducer}, offers global
+* control over metrics.
+*/
+var MetricReader = class {
+	_shutdown = false;
+	_metricProducers;
+	_sdkMetricProducer;
+	_selfObsMetrics;
+	_aggregationTemporalitySelector;
+	_aggregationSelector;
+	_cardinalitySelector;
+	_otelComponentType;
+	constructor(options) {
+		this._aggregationSelector = options?.aggregationSelector ?? DEFAULT_AGGREGATION_SELECTOR;
+		this._aggregationTemporalitySelector = options?.aggregationTemporalitySelector ?? DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR;
+		this._metricProducers = options?.metricProducers ?? [];
+		this._cardinalitySelector = options?.cardinalitySelector;
+		this._otelComponentType = options?.otelComponentType ?? this.constructor.name;
+		this._selfObsMetrics = new MetricReaderMetrics(this._otelComponentType, src.createNoopMeter());
+	}
+	setMetricProducer(metricProducer) {
+		if (this._sdkMetricProducer) throw new Error("MetricReader can not be bound to a MeterProvider again.");
+		this._sdkMetricProducer = metricProducer;
+		this.onInitialized();
+	}
+	_setSelfObsMeterProvider(meterProvider) {
+		const meter = meterProvider.getMeter("@opentelemetry/sdk-metrics", dist_version_VERSION);
+		this._selfObsMetrics = new MetricReaderMetrics(this._otelComponentType, meter);
+	}
+	selectAggregation(instrumentType) {
+		return this._aggregationSelector(instrumentType);
+	}
+	selectAggregationTemporality(instrumentType) {
+		return this._aggregationTemporalitySelector(instrumentType);
+	}
+	selectCardinalityLimit(instrumentType) {
+		return this._cardinalitySelector ? this._cardinalitySelector(instrumentType) : 2e3;
+	}
+	/**
+	* Handle once the SDK has initialized this {@link MetricReader}
+	* Overriding this method is optional.
+	*/
+	onInitialized() {}
+	async collect(options) {
+		if (this._sdkMetricProducer === void 0) throw new Error("MetricReader is not bound to a MetricProducer");
+		if (this._shutdown) throw new Error("MetricReader is shutdown");
+		const startTime = hrTime();
+		const [sdkCollectionResults, ...additionalCollectionResults] = await Promise.all([this._sdkMetricProducer.collect({ timeoutMillis: options?.timeoutMillis }), ...this._metricProducers.map((producer) => producer.collect({ timeoutMillis: options?.timeoutMillis }))]);
+		const endTime = hrTime();
+		const errors = sdkCollectionResults.errors.concat(additionalCollectionResults.flatMap((result) => result.errors));
+		const collectDuration = hrTimeToSeconds(hrTimeDuration(startTime, endTime));
+		this._selfObsMetrics.recordCollection(collectDuration, errors.length > 0 ? errors[0].name ?? "collect_error" : void 0);
+		return {
+			resourceMetrics: {
+				resource: sdkCollectionResults.resourceMetrics.resource,
+				scopeMetrics: sdkCollectionResults.resourceMetrics.scopeMetrics.concat(additionalCollectionResults.flatMap((result) => result.resourceMetrics.scopeMetrics))
+			},
+			errors
+		};
+	}
+	async shutdown(options) {
+		if (this._shutdown) {
+			src.diag.error("Cannot call shutdown twice.");
+			return;
+		}
+		if (options?.timeoutMillis == null) await this.onShutdown();
+		else await callWithTimeout(this.onShutdown(), options.timeoutMillis);
+		this._shutdown = true;
+	}
+	async forceFlush(options) {
+		if (this._shutdown) {
+			src.diag.warn("Cannot forceFlush on already shutdown MetricReader.");
+			return;
+		}
+		if (options?.timeoutMillis == null) {
+			await this.onForceFlush();
+			return;
+		}
+		await callWithTimeout(this.onForceFlush(), options.timeoutMillis);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MetricReader.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/Drop.mjs
+//#region src/aggregator/Drop.ts
+/** Basic aggregator for None which keeps no recorded value. */
+var DropAggregator = class {
+	kind = 0;
+	createAccumulation() {}
+	merge(_previous, _delta) {}
+	diff(_previous, _current) {}
+	toMetricData(_descriptor, _aggregationTemporality, _accumulationByAttributes, _endTime) {}
+};
+//#endregion
+
+
+//# sourceMappingURL=Drop.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/Histogram.mjs
+
+
+//#region src/aggregator/Histogram.ts
+function createNewEmptyCheckpoint(boundaries) {
+	const counts = boundaries.map(() => 0);
+	counts.push(0);
+	return {
+		buckets: {
+			boundaries,
+			counts
+		},
+		sum: 0,
+		count: 0,
+		hasMinMax: false,
+		min: Infinity,
+		max: -Infinity
+	};
+}
+var HistogramAccumulation = class {
+	startTime;
+	_boundaries;
+	_recordMinMax;
+	_current;
+	constructor(startTime, boundaries, recordMinMax = true, current = createNewEmptyCheckpoint(boundaries)) {
+		this.startTime = startTime;
+		this._boundaries = boundaries;
+		this._recordMinMax = recordMinMax;
+		this._current = current;
+	}
+	record(value) {
+		if (Number.isNaN(value)) return;
+		this._current.count += 1;
+		this._current.sum += value;
+		if (this._recordMinMax) {
+			this._current.min = Math.min(value, this._current.min);
+			this._current.max = Math.max(value, this._current.max);
+			this._current.hasMinMax = true;
+		}
+		const idx = binarySearchUB(this._boundaries, value);
+		this._current.buckets.counts[idx] += 1;
+	}
+	setStartTime(startTime) {
+		this.startTime = startTime;
+	}
+	toPointValue() {
+		return this._current;
+	}
+};
+/**
+* Basic aggregator which observes events and counts them in pre-defined buckets
+* and provides the total sum and count of all observations.
+*/
+var HistogramAggregator = class {
+	kind = 3;
+	_boundaries;
+	_recordMinMax;
+	/**
+	* @param _boundaries sorted upper bounds of recorded values.
+	* @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+	*/
+	constructor(boundaries, recordMinMax) {
+		this._boundaries = boundaries;
+		this._recordMinMax = recordMinMax;
+	}
+	createAccumulation(startTime) {
+		return new HistogramAccumulation(startTime, this._boundaries, this._recordMinMax);
+	}
+	/**
+	* Return the result of the merge of two histogram accumulations. As long as one Aggregator
+	* instance produces all Accumulations with constant boundaries we don't need to worry about
+	* merging accumulations with different boundaries.
+	*/
+	merge(previous, delta) {
+		const previousValue = previous.toPointValue();
+		const deltaValue = delta.toPointValue();
+		const previousCounts = previousValue.buckets.counts;
+		const deltaCounts = deltaValue.buckets.counts;
+		const mergedCounts = new Array(previousCounts.length);
+		for (let idx = 0; idx < previousCounts.length; idx++) mergedCounts[idx] = previousCounts[idx] + deltaCounts[idx];
+		let min = Infinity;
+		let max = -Infinity;
+		if (this._recordMinMax) {
+			if (previousValue.hasMinMax && deltaValue.hasMinMax) {
+				min = Math.min(previousValue.min, deltaValue.min);
+				max = Math.max(previousValue.max, deltaValue.max);
+			} else if (previousValue.hasMinMax) {
+				min = previousValue.min;
+				max = previousValue.max;
+			} else if (deltaValue.hasMinMax) {
+				min = deltaValue.min;
+				max = deltaValue.max;
+			}
+		}
+		return new HistogramAccumulation(previous.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+			buckets: {
+				boundaries: previousValue.buckets.boundaries,
+				counts: mergedCounts
+			},
+			count: previousValue.count + deltaValue.count,
+			sum: previousValue.sum + deltaValue.sum,
+			hasMinMax: this._recordMinMax && (previousValue.hasMinMax || deltaValue.hasMinMax),
+			min,
+			max
+		});
+	}
+	/**
+	* Returns a new DELTA aggregation by comparing two cumulative measurements.
+	*/
+	diff(previous, current) {
+		const previousValue = previous.toPointValue();
+		const currentValue = current.toPointValue();
+		const previousCounts = previousValue.buckets.counts;
+		const currentCounts = currentValue.buckets.counts;
+		const diffedCounts = new Array(previousCounts.length);
+		for (let idx = 0; idx < previousCounts.length; idx++) diffedCounts[idx] = currentCounts[idx] - previousCounts[idx];
+		return new HistogramAccumulation(current.startTime, previousValue.buckets.boundaries, this._recordMinMax, {
+			buckets: {
+				boundaries: previousValue.buckets.boundaries,
+				counts: diffedCounts
+			},
+			count: currentValue.count - previousValue.count,
+			sum: currentValue.sum - previousValue.sum,
+			hasMinMax: false,
+			min: Infinity,
+			max: -Infinity
+		});
+	}
+	toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+		return {
+			descriptor,
+			aggregationTemporality,
+			dataPointType: 0,
+			dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+				const pointValue = accumulation.toPointValue();
+				const allowsNegativeValues = descriptor.type === "GAUGE" || descriptor.type === "UP_DOWN_COUNTER" || descriptor.type === "OBSERVABLE_GAUGE" || descriptor.type === "OBSERVABLE_UP_DOWN_COUNTER";
+				return {
+					attributes,
+					startTime: accumulation.startTime,
+					endTime,
+					value: {
+						min: pointValue.hasMinMax ? pointValue.min : void 0,
+						max: pointValue.hasMinMax ? pointValue.max : void 0,
+						sum: !allowsNegativeValues ? pointValue.sum : void 0,
+						buckets: pointValue.buckets,
+						count: pointValue.count
+					}
+				};
+			})
+		};
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=Histogram.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/Buckets.mjs
+//#region src/aggregator/exponential-histogram/Buckets.ts
+var Buckets = class Buckets {
+	backing;
+	indexBase;
+	indexStart;
+	indexEnd;
+	/**
+	* The term index refers to the number of the exponential histogram bucket
+	* used to determine its boundaries. The lower boundary of a bucket is
+	* determined by base ** index and the upper boundary of a bucket is
+	* determined by base ** (index + 1). index values are signed to account
+	* for values less than or equal to 1.
+	*
+	* indexBase is the index of the 0th position in the
+	* backing array, i.e., backing[0] is the count
+	* in the bucket with index `indexBase`.
+	*
+	* indexStart is the smallest index value represented
+	* in the backing array.
+	*
+	* indexEnd is the largest index value represented in
+	* the backing array.
+	*/
+	constructor(backing = new BucketsBacking(), indexBase = 0, indexStart = 0, indexEnd = 0) {
+		this.backing = backing;
+		this.indexBase = indexBase;
+		this.indexStart = indexStart;
+		this.indexEnd = indexEnd;
+	}
+	/**
+	* Offset is the bucket index of the smallest entry in the counts array
+	* @returns {number}
+	*/
+	get offset() {
+		return this.indexStart;
+	}
+	/**
+	* Buckets is a view into the backing array.
+	* @returns {number}
+	*/
+	get length() {
+		if (this.backing.length === 0) return 0;
+		if (this.indexEnd === this.indexStart && this.at(0) === 0) return 0;
+		return this.indexEnd - this.indexStart + 1;
+	}
+	/**
+	* An array of counts, where count[i] carries the count
+	* of the bucket at index (offset+i).  count[i] is the count of
+	* values greater than base^(offset+i) and less than or equal to
+	* base^(offset+i+1).
+	* @returns {number} The logical counts based on the backing array
+	*/
+	counts() {
+		return Array.from({ length: this.length }, (_, i) => this.at(i));
+	}
+	/**
+	* At returns the count of the bucket at a position in the logical
+	* array of counts.
+	* @param position
+	* @returns {number}
+	*/
+	at(position) {
+		const bias = this.indexBase - this.indexStart;
+		if (position < bias) position += this.backing.length;
+		position -= bias;
+		return this.backing.countAt(position);
+	}
+	/**
+	* incrementBucket increments the backing array index by `increment`
+	* @param bucketIndex
+	* @param increment
+	*/
+	incrementBucket(bucketIndex, increment) {
+		this.backing.increment(bucketIndex, increment);
+	}
+	/**
+	* decrementBucket decrements the backing array index by `decrement`
+	* if decrement is greater than the current value, it's set to 0.
+	* @param bucketIndex
+	* @param decrement
+	*/
+	decrementBucket(bucketIndex, decrement) {
+		this.backing.decrement(bucketIndex, decrement);
+	}
+	/**
+	* trim removes leading and / or trailing zero buckets (which can occur
+	* after diffing two histos) and rotates the backing array so that the
+	* smallest non-zero index is in the 0th position of the backing array
+	*/
+	trim() {
+		for (let i = 0; i < this.length; i++) if (this.at(i) !== 0) {
+			this.indexStart += i;
+			break;
+		} else if (i === this.length - 1) {
+			this.indexStart = this.indexEnd = this.indexBase = 0;
+			return;
+		}
+		for (let i = this.length - 1; i >= 0; i--) if (this.at(i) !== 0) {
+			this.indexEnd -= this.length - i - 1;
+			break;
+		}
+		this._rotate();
+	}
+	/**
+	* downscale first rotates, then collapses 2**`by`-to-1 buckets.
+	* @param by
+	*/
+	downscale(by) {
+		this._rotate();
+		const size = 1 + this.indexEnd - this.indexStart;
+		const each = 1 << by;
+		let inpos = 0;
+		let outpos = 0;
+		for (let pos = this.indexStart; pos <= this.indexEnd;) {
+			let mod = pos % each;
+			if (mod < 0) mod += each;
+			for (let i = mod; i < each && inpos < size; i++) {
+				this._relocateBucket(outpos, inpos);
+				inpos++;
+				pos++;
+			}
+			outpos++;
+		}
+		this.indexStart >>= by;
+		this.indexEnd >>= by;
+		this.indexBase = this.indexStart;
+	}
+	/**
+	* Clone returns a deep copy of Buckets
+	* @returns {Buckets}
+	*/
+	clone() {
+		return new Buckets(this.backing.clone(), this.indexBase, this.indexStart, this.indexEnd);
+	}
+	/**
+	* _rotate shifts the backing array contents so that indexStart ==
+	* indexBase to simplify the downscale logic.
+	*/
+	_rotate() {
+		const bias = this.indexBase - this.indexStart;
+		if (bias === 0) return;
+		else if (bias > 0) {
+			this.backing.reverse(0, this.backing.length);
+			this.backing.reverse(0, bias);
+			this.backing.reverse(bias, this.backing.length);
+		} else {
+			this.backing.reverse(0, this.backing.length);
+			this.backing.reverse(0, this.backing.length + bias);
+		}
+		this.indexBase = this.indexStart;
+	}
+	/**
+	* _relocateBucket adds the count in counts[src] to counts[dest] and
+	* resets count[src] to zero.
+	*/
+	_relocateBucket(dest, src) {
+		if (dest === src) return;
+		this.incrementBucket(dest, this.backing.emptyBucket(src));
+	}
+};
+/**
+* BucketsBacking holds the raw buckets and some utility methods to
+* manage them.
+*/
+var BucketsBacking = class BucketsBacking {
+	_counts;
+	constructor(counts = [0]) {
+		this._counts = counts;
+	}
+	/**
+	* length returns the physical size of the backing array, which
+	* is >= buckets.length()
+	*/
+	get length() {
+		return this._counts.length;
+	}
+	/**
+	* countAt returns the count in a specific bucket
+	*/
+	countAt(pos) {
+		return this._counts[pos];
+	}
+	/**
+	* growTo grows a backing array and copies old entries
+	* into their correct new positions.
+	*/
+	growTo(newSize, oldPositiveLimit, newPositiveLimit) {
+		const tmp = new Array(newSize).fill(0);
+		tmp.splice(newPositiveLimit, this._counts.length - oldPositiveLimit, ...this._counts.slice(oldPositiveLimit));
+		tmp.splice(0, oldPositiveLimit, ...this._counts.slice(0, oldPositiveLimit));
+		this._counts = tmp;
+	}
+	/**
+	* reverse the items in the backing array in the range [from, limit).
+	*/
+	reverse(from, limit) {
+		const num = Math.floor((from + limit) / 2) - from;
+		for (let i = 0; i < num; i++) {
+			const tmp = this._counts[from + i];
+			this._counts[from + i] = this._counts[limit - i - 1];
+			this._counts[limit - i - 1] = tmp;
+		}
+	}
+	/**
+	* emptyBucket empties the count from a bucket, for
+	* moving into another.
+	*/
+	emptyBucket(src) {
+		const tmp = this._counts[src];
+		this._counts[src] = 0;
+		return tmp;
+	}
+	/**
+	* increments a bucket by `increment`
+	*/
+	increment(bucketIndex, increment) {
+		this._counts[bucketIndex] += increment;
+	}
+	/**
+	* decrements a bucket by `decrement`
+	*/
+	decrement(bucketIndex, decrement) {
+		if (this._counts[bucketIndex] >= decrement) this._counts[bucketIndex] -= decrement;
+		else this._counts[bucketIndex] = 0;
+	}
+	/**
+	* clone returns a deep copy of BucketsBacking
+	*/
+	clone() {
+		return new BucketsBacking([...this._counts]);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=Buckets.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/util.mjs
+//#region src/aggregator/exponential-histogram/util.ts
+/**
+* Note: other languages provide this as a built in function. This is
+* a naive, but functionally correct implementation. This is used sparingly,
+* when creating a new mapping in a running application.
+*
+* ldexp returns frac × 2**exp. With the following special cases:
+*   ldexp(±0, exp) = ±0
+*   ldexp(±Inf, exp) = ±Inf
+*   ldexp(NaN, exp) = NaN
+* @param frac
+* @param exp
+* @returns {number}
+*/
+function ldexp(frac, exp) {
+	if (frac === 0 || frac === Number.POSITIVE_INFINITY || frac === Number.NEGATIVE_INFINITY || Number.isNaN(frac)) return frac;
+	return frac * Math.pow(2, exp);
+}
+/**
+* Computes the next power of two that is greater than or equal to v.
+* This implementation more efficient than, but functionally equivalent
+* to Math.pow(2, Math.ceil(Math.log(x)/Math.log(2))).
+* @param v
+* @returns {number}
+*/
+function nextGreaterSquare(v) {
+	v--;
+	v |= v >> 1;
+	v |= v >> 2;
+	v |= v >> 4;
+	v |= v >> 8;
+	v |= v >> 16;
+	v++;
+	return v;
+}
+//#endregion
+
+
+//# sourceMappingURL=util.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/mapping/types.mjs
+//#region src/aggregator/exponential-histogram/mapping/types.ts
+var MappingError = class extends Error {};
+//#endregion
+
+
+//# sourceMappingURL=types.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/mapping/ieee754.mjs
+//#region src/aggregator/exponential-histogram/mapping/ieee754.ts
+/**
+* The functions and constants in this file allow us to interact
+* with the internal representation of an IEEE 64-bit floating point
+* number. We need to work with all 64-bits, thus, care needs to be
+* taken when working with Javascript's bitwise operators (<<, >>, &,
+* |, etc) as they truncate operands to 32-bits. In order to work around
+* this we work with the 64-bits as two 32-bit halves and perform bitwise
+* operations on each half independently.
+*/
+/**
+* EXPONENT_MASK is set to 1 for the hi 32-bits of an IEEE 754
+* floating point exponent: 0x7ff00000.
+*/
+const EXPONENT_MASK = 2146435072;
+/**
+* SIGNIFICAND_MASK is the mask for the significand portion of the hi 32-bits
+* of an IEEE 754 double-precision floating-point value: 0xfffff
+*/
+const SIGNIFICAND_MASK = 1048575;
+/**
+* EXPONENT_BIAS is the exponent bias specified for encoding
+* the IEEE 754 double-precision floating point exponent: 1023
+*/
+const EXPONENT_BIAS = 1023;
+/**
+* MIN_NORMAL_EXPONENT is the minimum exponent of a normalized
+* floating point: -1022.
+*/
+const MIN_NORMAL_EXPONENT = -1022;
+/**
+* MAX_NORMAL_EXPONENT is the maximum exponent of a normalized
+* floating point: 1023.
+*/
+const MAX_NORMAL_EXPONENT = EXPONENT_BIAS;
+/**
+* MIN_VALUE is the smallest normal number
+*/
+const MIN_VALUE = Math.pow(2, -1022);
+const dv = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(8));
+/**
+* floatBits writes value into the shared buffer and returns its two 32-bit
+* halves.
+* @param {number} value - the floating point number to read
+* @returns {{hi: number, lo: number}} the high and low 32-bit halves
+*/
+function floatBits(value) {
+	dv.setFloat64(0, value);
+	return {
+		hi: dv.getUint32(0),
+		lo: dv.getUint32(4)
+	};
+}
+/**
+* getNormalBase2 extracts the normalized base-2 fractional exponent.
+* This returns k for the equation f x 2**k where f is
+* in the range [1, 2).  Note that this function is not called for
+* subnormal numbers.
+* @param {number} value - the value to determine normalized base-2 fractional
+*    exponent for
+* @returns {number} the normalized base-2 exponent
+*/
+function getNormalBase2(value) {
+	const { hi } = floatBits(value);
+	return ((hi & EXPONENT_MASK) >> 20) - EXPONENT_BIAS;
+}
+/**
+* isPowerOfTwo reports whether value is an exact power of two, e.g. its 52-bit
+* significand is all zeros. Only valid for positive, finite values.
+* @param {number} value - the floating point number to test
+* @returns {boolean} true if value is an exact power of two
+*/
+function isPowerOfTwo(value) {
+	const { hi, lo } = floatBits(value);
+	return (hi & SIGNIFICAND_MASK) === 0 && lo === 0;
+}
+//#endregion
+
+
+//# sourceMappingURL=ieee754.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/mapping/ExponentMapping.mjs
+
+
+
+//#region src/aggregator/exponential-histogram/mapping/ExponentMapping.ts
+/**
+* ExponentMapping implements exponential mapping functions for
+* scales <=0. For scales > 0 LogarithmMapping should be used.
+*/
+var ExponentMapping = class {
+	_shift;
+	constructor(scale) {
+		this._shift = -scale;
+	}
+	/**
+	* Maps positive floating point values to indexes corresponding to scale
+	* @param value
+	* @returns {number} index for provided value at the current scale
+	*/
+	mapToIndex(value) {
+		if (value < MIN_VALUE) return this._minNormalLowerBoundaryIndex();
+		return getNormalBase2(value) + (isPowerOfTwo(value) ? -1 : 0) >> this._shift;
+	}
+	/**
+	* Returns the lower bucket boundary for the given index for scale
+	*
+	* @param index
+	* @returns {number}
+	*/
+	lowerBoundary(index) {
+		const minIndex = this._minNormalLowerBoundaryIndex();
+		if (index < minIndex) throw new MappingError(`underflow: ${index} is < minimum lower boundary: ${minIndex}`);
+		const maxIndex = this._maxNormalLowerBoundaryIndex();
+		if (index > maxIndex) throw new MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+		return ldexp(1, index << this._shift);
+	}
+	/**
+	* The scale used by this mapping
+	* @returns {number}
+	*/
+	get scale() {
+		if (this._shift === 0) return 0;
+		return -this._shift;
+	}
+	_minNormalLowerBoundaryIndex() {
+		let index = MIN_NORMAL_EXPONENT >> this._shift;
+		if (this._shift < 2) index--;
+		return index;
+	}
+	_maxNormalLowerBoundaryIndex() {
+		return MAX_NORMAL_EXPONENT >> this._shift;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=ExponentMapping.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/mapping/LogarithmMapping.mjs
+
+
+
+//#region src/aggregator/exponential-histogram/mapping/LogarithmMapping.ts
+/**
+* LogarithmMapping implements exponential mapping functions for scale > 0.
+* For scales <= 0 the exponent mapping should be used.
+*/
+var LogarithmMapping = class {
+	_scale;
+	_scaleFactor;
+	_inverseFactor;
+	constructor(scale) {
+		this._scale = scale;
+		this._scaleFactor = ldexp(Math.LOG2E, scale);
+		this._inverseFactor = ldexp(Math.LN2, -scale);
+	}
+	/**
+	* Maps positive floating point values to indexes corresponding to scale
+	* @param value
+	* @returns {number} index for provided value at the current scale
+	*/
+	mapToIndex(value) {
+		if (value <= MIN_VALUE) return this._minNormalLowerBoundaryIndex() - 1;
+		if (isPowerOfTwo(value)) return (getNormalBase2(value) << this._scale) - 1;
+		const index = Math.floor(Math.log(value) * this._scaleFactor);
+		const maxIndex = this._maxNormalLowerBoundaryIndex();
+		if (index >= maxIndex) return maxIndex;
+		return index;
+	}
+	/**
+	* Returns the lower bucket boundary for the given index for scale
+	*
+	* @param index
+	* @returns {number}
+	*/
+	lowerBoundary(index) {
+		const maxIndex = this._maxNormalLowerBoundaryIndex();
+		if (index >= maxIndex) {
+			if (index === maxIndex) return 2 * Math.exp((index - (1 << this._scale)) / this._scaleFactor);
+			throw new MappingError(`overflow: ${index} is > maximum lower boundary: ${maxIndex}`);
+		}
+		const minIndex = this._minNormalLowerBoundaryIndex();
+		if (index <= minIndex) {
+			if (index === minIndex) return MIN_VALUE;
+			else if (index === minIndex - 1) return Math.exp((index + (1 << this._scale)) / this._scaleFactor) / 2;
+			throw new MappingError(`overflow: ${index} is < minimum lower boundary: ${minIndex}`);
+		}
+		return Math.exp(index * this._inverseFactor);
+	}
+	/**
+	* The scale used by this mapping
+	* @returns {number}
+	*/
+	get scale() {
+		return this._scale;
+	}
+	_minNormalLowerBoundaryIndex() {
+		return MIN_NORMAL_EXPONENT << this._scale;
+	}
+	_maxNormalLowerBoundaryIndex() {
+		return (MAX_NORMAL_EXPONENT + 1 << this._scale) - 1;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=LogarithmMapping.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/exponential-histogram/mapping/getMapping.mjs
+
+
+
+//#region src/aggregator/exponential-histogram/mapping/getMapping.ts
+const MIN_SCALE = -10;
+const MAX_SCALE = 20;
+const PREBUILT_MAPPINGS = Array.from({ length: 31 }, (_, i) => {
+	if (i > 10) return new LogarithmMapping(i - 10);
+	return new ExponentMapping(i - 10);
+});
+/**
+* getMapping returns an appropriate mapping for the given scale. For scales -10
+* to 0 the underlying type will be ExponentMapping. For scales 1 to 20 the
+* underlying type will be LogarithmMapping.
+* @param scale a number in the range [-10, 20]
+* @returns {Mapping}
+*/
+function getMapping(scale) {
+	if (scale > MAX_SCALE || scale < MIN_SCALE) throw new MappingError(`expected scale >= ${MIN_SCALE} && <= ${MAX_SCALE}, got: ${scale}`);
+	return PREBUILT_MAPPINGS[scale + 10];
+}
+//#endregion
+
+
+//# sourceMappingURL=getMapping.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/ExponentialHistogram.mjs
+
+
+
+
+
+//#region src/aggregator/ExponentialHistogram.ts
+var HighLow = class HighLow {
+	static combine(h1, h2) {
+		return new HighLow(Math.min(h1.low, h2.low), Math.max(h1.high, h2.high));
+	}
+	low;
+	high;
+	constructor(low, high) {
+		this.low = low;
+		this.high = high;
+	}
+};
+const ExponentialHistogram_MAX_SCALE = 20;
+const DEFAULT_MAX_SIZE = 160;
+const MIN_MAX_SIZE = 2;
+var ExponentialHistogramAccumulation = class ExponentialHistogramAccumulation {
+	startTime;
+	_maxSize;
+	_recordMinMax;
+	_sum;
+	_count;
+	_zeroCount;
+	_min;
+	_max;
+	_positive;
+	_negative;
+	_mapping;
+	constructor(startTime, maxSize = DEFAULT_MAX_SIZE, recordMinMax = true, sum = 0, count = 0, zeroCount = 0, min = Number.POSITIVE_INFINITY, max = Number.NEGATIVE_INFINITY, positive = new Buckets(), negative = new Buckets(), mapping = getMapping(ExponentialHistogram_MAX_SCALE)) {
+		this.startTime = startTime;
+		this._maxSize = maxSize;
+		this._recordMinMax = recordMinMax;
+		this._sum = sum;
+		this._count = count;
+		this._zeroCount = zeroCount;
+		this._min = min;
+		this._max = max;
+		this._positive = positive;
+		this._negative = negative;
+		this._mapping = mapping;
+		if (this._maxSize < MIN_MAX_SIZE) {
+			src.diag.warn(`Exponential Histogram Max Size set to ${this._maxSize}, \
+                changing to the minimum size of: ${MIN_MAX_SIZE}`);
+			this._maxSize = MIN_MAX_SIZE;
+		}
+	}
+	/**
+	* record updates a histogram with a single count
+	* @param {Number} value
+	*/
+	record(value) {
+		this.updateByIncrement(value, 1);
+	}
+	/**
+	* Sets the start time for this accumulation
+	* @param {HrTime} startTime
+	*/
+	setStartTime(startTime) {
+		this.startTime = startTime;
+	}
+	/**
+	* Returns the datapoint representation of this accumulation
+	* @param {HrTime} startTime
+	*/
+	toPointValue() {
+		return {
+			hasMinMax: this._recordMinMax,
+			min: this.min,
+			max: this.max,
+			sum: this.sum,
+			positive: {
+				offset: this.positive.offset,
+				bucketCounts: this.positive.counts()
+			},
+			negative: {
+				offset: this.negative.offset,
+				bucketCounts: this.negative.counts()
+			},
+			count: this.count,
+			scale: this.scale,
+			zeroCount: this.zeroCount
+		};
+	}
+	/**
+	* @returns {Number} The sum of values recorded by this accumulation
+	*/
+	get sum() {
+		return this._sum;
+	}
+	/**
+	* @returns {Number} The minimum value recorded by this accumulation
+	*/
+	get min() {
+		return this._min;
+	}
+	/**
+	* @returns {Number} The maximum value recorded by this accumulation
+	*/
+	get max() {
+		return this._max;
+	}
+	/**
+	* @returns {Number} The count of values recorded by this accumulation
+	*/
+	get count() {
+		return this._count;
+	}
+	/**
+	* @returns {Number} The number of 0 values recorded by this accumulation
+	*/
+	get zeroCount() {
+		return this._zeroCount;
+	}
+	/**
+	* @returns {Number} The scale used by this accumulation
+	*/
+	get scale() {
+		if (this._count === this._zeroCount) return 0;
+		return this._mapping.scale;
+	}
+	/**
+	* positive holds the positive values
+	* @returns {Buckets}
+	*/
+	get positive() {
+		return this._positive;
+	}
+	/**
+	* negative holds the negative values by their absolute value
+	* @returns {Buckets}
+	*/
+	get negative() {
+		return this._negative;
+	}
+	/**
+	* updateByIncr supports updating a histogram with a non-negative
+	* increment.
+	* @param value
+	* @param increment
+	*/
+	updateByIncrement(value, increment) {
+		if (!Number.isFinite(value)) return;
+		if (value > this._max) this._max = value;
+		if (value < this._min) this._min = value;
+		this._count += increment;
+		if (value === 0) {
+			this._zeroCount += increment;
+			return;
+		}
+		this._sum += value * increment;
+		if (value > 0) this._updateBuckets(this._positive, value, increment);
+		else this._updateBuckets(this._negative, -value, increment);
+	}
+	/**
+	* merge combines data from previous value into self
+	* @param {ExponentialHistogramAccumulation} previous
+	*/
+	merge(previous) {
+		if (this._count === 0) {
+			this._min = previous.min;
+			this._max = previous.max;
+		} else if (previous.count !== 0) {
+			if (previous.min < this.min) this._min = previous.min;
+			if (previous.max > this.max) this._max = previous.max;
+		}
+		this.startTime = previous.startTime;
+		this._sum += previous.sum;
+		this._count += previous.count;
+		this._zeroCount += previous.zeroCount;
+		const minScale = this._minScale(previous);
+		this._downscale(this.scale - minScale);
+		this._mergeBuckets(this.positive, previous, previous.positive, minScale);
+		this._mergeBuckets(this.negative, previous, previous.negative, minScale);
+	}
+	/**
+	* diff subtracts other from self
+	* @param {ExponentialHistogramAccumulation} other
+	*/
+	diff(other) {
+		this._min = Infinity;
+		this._max = -Infinity;
+		this._sum -= other.sum;
+		this._count -= other.count;
+		this._zeroCount -= other.zeroCount;
+		const minScale = this._minScale(other);
+		this._downscale(this.scale - minScale);
+		this._diffBuckets(this.positive, other, other.positive, minScale);
+		this._diffBuckets(this.negative, other, other.negative, minScale);
+	}
+	/**
+	* clone returns a deep copy of self
+	* @returns {ExponentialHistogramAccumulation}
+	*/
+	clone() {
+		return new ExponentialHistogramAccumulation(this.startTime, this._maxSize, this._recordMinMax, this._sum, this._count, this._zeroCount, this._min, this._max, this.positive.clone(), this.negative.clone(), this._mapping);
+	}
+	/**
+	* _updateBuckets maps the incoming value to a bucket index for the current
+	* scale. If the bucket index is outside of the range of the backing array,
+	* it will rescale the backing array and update the mapping for the new scale.
+	*/
+	_updateBuckets(buckets, value, increment) {
+		let index = this._mapping.mapToIndex(value);
+		let rescalingNeeded = false;
+		let high = 0;
+		let low = 0;
+		if (buckets.length === 0) {
+			buckets.indexStart = index;
+			buckets.indexEnd = buckets.indexStart;
+			buckets.indexBase = buckets.indexStart;
+		} else if (index < buckets.indexStart && buckets.indexEnd - index >= this._maxSize) {
+			rescalingNeeded = true;
+			low = index;
+			high = buckets.indexEnd;
+		} else if (index > buckets.indexEnd && index - buckets.indexStart >= this._maxSize) {
+			rescalingNeeded = true;
+			low = buckets.indexStart;
+			high = index;
+		}
+		if (rescalingNeeded) {
+			const change = this._changeScale(high, low);
+			this._downscale(change);
+			index = this._mapping.mapToIndex(value);
+		}
+		this._incrementIndexBy(buckets, index, increment);
+	}
+	/**
+	* _incrementIndexBy increments the count of the bucket specified by `index`.
+	* If the index is outside of the range [buckets.indexStart, buckets.indexEnd]
+	* the boundaries of the backing array will be adjusted and more buckets will
+	* be added if needed.
+	*/
+	_incrementIndexBy(buckets, index, increment) {
+		if (increment === 0) return;
+		if (buckets.length === 0) buckets.indexStart = buckets.indexEnd = buckets.indexBase = index;
+		if (index < buckets.indexStart) {
+			const span = buckets.indexEnd - index;
+			if (span >= buckets.backing.length) this._grow(buckets, span + 1);
+			buckets.indexStart = index;
+		} else if (index > buckets.indexEnd) {
+			const span = index - buckets.indexStart;
+			if (span >= buckets.backing.length) this._grow(buckets, span + 1);
+			buckets.indexEnd = index;
+		}
+		let bucketIndex = index - buckets.indexBase;
+		if (bucketIndex < 0) bucketIndex += buckets.backing.length;
+		buckets.incrementBucket(bucketIndex, increment);
+	}
+	/**
+	* grow resizes the backing array by doubling in size up to maxSize.
+	* This extends the array with a bunch of zeros and copies the
+	* existing counts to the same position.
+	*/
+	_grow(buckets, needed) {
+		const size = buckets.backing.length;
+		const bias = buckets.indexBase - buckets.indexStart;
+		const oldPositiveLimit = size - bias;
+		let newSize = nextGreaterSquare(needed);
+		if (newSize > this._maxSize) newSize = this._maxSize;
+		const newPositiveLimit = newSize - bias;
+		buckets.backing.growTo(newSize, oldPositiveLimit, newPositiveLimit);
+	}
+	/**
+	* _changeScale computes how much downscaling is needed by shifting the
+	* high and low values until they are separated by no more than size.
+	*/
+	_changeScale(high, low) {
+		let change = 0;
+		while (high - low >= this._maxSize) {
+			high >>= 1;
+			low >>= 1;
+			change++;
+		}
+		return change;
+	}
+	/**
+	* _downscale subtracts `change` from the current mapping scale.
+	*/
+	_downscale(change) {
+		if (change === 0) return;
+		if (change < 0) throw new Error(`impossible change of scale: ${this.scale}`);
+		const newScale = this._mapping.scale - change;
+		this._positive.downscale(change);
+		this._negative.downscale(change);
+		this._mapping = getMapping(newScale);
+	}
+	/**
+	* _minScale is used by diff and merge to compute an ideal combined scale
+	*/
+	_minScale(other) {
+		const minScale = Math.min(this.scale, other.scale);
+		const highLowPos = HighLow.combine(this._highLowAtScale(this.positive, this.scale, minScale), this._highLowAtScale(other.positive, other.scale, minScale));
+		const highLowNeg = HighLow.combine(this._highLowAtScale(this.negative, this.scale, minScale), this._highLowAtScale(other.negative, other.scale, minScale));
+		return Math.min(minScale - this._changeScale(highLowPos.high, highLowPos.low), minScale - this._changeScale(highLowNeg.high, highLowNeg.low));
+	}
+	/**
+	* _highLowAtScale is used by diff and merge to compute an ideal combined scale.
+	*/
+	_highLowAtScale(buckets, currentScale, newScale) {
+		if (buckets.length === 0) return new HighLow(0, -1);
+		const shift = currentScale - newScale;
+		return new HighLow(buckets.indexStart >> shift, buckets.indexEnd >> shift);
+	}
+	/**
+	* _mergeBuckets translates index values from another histogram and
+	* adds the values into the corresponding buckets of this histogram.
+	*/
+	_mergeBuckets(ours, other, theirs, scale) {
+		const theirOffset = theirs.offset;
+		const theirChange = other.scale - scale;
+		for (let i = 0; i < theirs.length; i++) this._incrementIndexBy(ours, theirOffset + i >> theirChange, theirs.at(i));
+	}
+	/**
+	* _diffBuckets translates index values from another histogram and
+	* subtracts the values in the corresponding buckets of this histogram.
+	*/
+	_diffBuckets(ours, other, theirs, scale) {
+		const theirOffset = theirs.offset;
+		const theirChange = other.scale - scale;
+		for (let i = 0; i < theirs.length; i++) {
+			let bucketIndex = (theirOffset + i >> theirChange) - ours.indexBase;
+			if (bucketIndex < 0) bucketIndex += ours.backing.length;
+			ours.decrementBucket(bucketIndex, theirs.at(i));
+		}
+		ours.trim();
+	}
+};
+/**
+* Aggregator for ExponentialHistogramAccumulations
+*/
+var ExponentialHistogramAggregator = class {
+	kind = 4;
+	_maxSize;
+	_recordMinMax;
+	/**
+	* @param _maxSize Maximum number of buckets for each of the positive
+	*    and negative ranges, exclusive of the zero-bucket.
+	* @param _recordMinMax If set to true, min and max will be recorded.
+	*    Otherwise, min and max will not be recorded.
+	*/
+	constructor(maxSize, recordMinMax) {
+		this._maxSize = maxSize;
+		this._recordMinMax = recordMinMax;
+	}
+	createAccumulation(startTime) {
+		return new ExponentialHistogramAccumulation(startTime, this._maxSize, this._recordMinMax);
+	}
+	/**
+	* Return the result of the merge of two exponential histogram accumulations.
+	*/
+	merge(previous, delta) {
+		const result = delta.clone();
+		result.merge(previous);
+		return result;
+	}
+	/**
+	* Returns a new DELTA aggregation by comparing two cumulative measurements.
+	*/
+	diff(previous, current) {
+		const result = current.clone();
+		result.diff(previous);
+		return result;
+	}
+	toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+		return {
+			descriptor,
+			aggregationTemporality,
+			dataPointType: 1,
+			dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+				const pointValue = accumulation.toPointValue();
+				const allowsNegativeValues = descriptor.type === "GAUGE" || descriptor.type === "UP_DOWN_COUNTER" || descriptor.type === "OBSERVABLE_GAUGE" || descriptor.type === "OBSERVABLE_UP_DOWN_COUNTER";
+				return {
+					attributes,
+					startTime: accumulation.startTime,
+					endTime,
+					value: {
+						min: pointValue.hasMinMax ? pointValue.min : void 0,
+						max: pointValue.hasMinMax ? pointValue.max : void 0,
+						sum: !allowsNegativeValues ? pointValue.sum : void 0,
+						positive: {
+							offset: pointValue.positive.offset,
+							bucketCounts: pointValue.positive.bucketCounts
+						},
+						negative: {
+							offset: pointValue.negative.offset,
+							bucketCounts: pointValue.negative.bucketCounts
+						},
+						count: pointValue.count,
+						scale: pointValue.scale,
+						zeroCount: pointValue.zeroCount
+					}
+				};
+			})
+		};
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=ExponentialHistogram.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/LastValue.mjs
+
+
+//#region src/aggregator/LastValue.ts
+var LastValueAccumulation = class {
+	startTime;
+	_current;
+	sampleTime;
+	constructor(startTime, current = 0, sampleTime = [0, 0]) {
+		this.startTime = startTime;
+		this._current = current;
+		this.sampleTime = sampleTime;
+	}
+	record(value) {
+		this._current = value;
+		this.sampleTime = millisToHrTime(Date.now());
+	}
+	setStartTime(startTime) {
+		this.startTime = startTime;
+	}
+	toPointValue() {
+		return this._current;
+	}
+};
+/** Basic aggregator which calculates a LastValue from individual measurements. */
+var LastValueAggregator = class {
+	kind = 2;
+	createAccumulation(startTime) {
+		return new LastValueAccumulation(startTime);
+	}
+	/**
+	* Returns the result of the merge of the given accumulations.
+	*
+	* Return the newly captured (delta) accumulation for LastValueAggregator.
+	*/
+	merge(previous, delta) {
+		const latestAccumulation = hrTimeToMicroseconds(delta.sampleTime) >= hrTimeToMicroseconds(previous.sampleTime) ? delta : previous;
+		return new LastValueAccumulation(previous.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+	}
+	/**
+	* Returns a new DELTA aggregation by comparing two cumulative measurements.
+	*
+	* A delta aggregation is not meaningful to LastValueAggregator, just return
+	* the newly captured (delta) accumulation for LastValueAggregator.
+	*/
+	diff(previous, current) {
+		const latestAccumulation = hrTimeToMicroseconds(current.sampleTime) >= hrTimeToMicroseconds(previous.sampleTime) ? current : previous;
+		return new LastValueAccumulation(current.startTime, latestAccumulation.toPointValue(), latestAccumulation.sampleTime);
+	}
+	toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+		return {
+			descriptor,
+			aggregationTemporality,
+			dataPointType: 2,
+			dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+				return {
+					attributes,
+					startTime: accumulation.startTime,
+					endTime,
+					value: accumulation.toPointValue()
+				};
+			})
+		};
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=LastValue.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/aggregator/Sum.mjs
+
+//#region src/aggregator/Sum.ts
+var SumAccumulation = class {
+	startTime;
+	monotonic;
+	_current;
+	reset;
+	constructor(startTime, monotonic, current = 0, reset = false) {
+		this.startTime = startTime;
+		this.monotonic = monotonic;
+		this._current = current;
+		this.reset = reset;
+	}
+	record(value) {
+		if (this.monotonic && value < 0) return;
+		this._current += value;
+	}
+	setStartTime(startTime) {
+		this.startTime = startTime;
+	}
+	toPointValue() {
+		return this._current;
+	}
+};
+/** Basic aggregator which calculates a Sum from individual measurements. */
+var SumAggregator = class {
+	kind = 1;
+	monotonic;
+	constructor(monotonic) {
+		this.monotonic = monotonic;
+	}
+	createAccumulation(startTime) {
+		return new SumAccumulation(startTime, this.monotonic);
+	}
+	/**
+	* Returns the result of the merge of the given accumulations.
+	*/
+	merge(previous, delta) {
+		const prevPv = previous.toPointValue();
+		const deltaPv = delta.toPointValue();
+		if (delta.reset) return new SumAccumulation(delta.startTime, this.monotonic, deltaPv, delta.reset);
+		return new SumAccumulation(previous.startTime, this.monotonic, prevPv + deltaPv);
+	}
+	/**
+	* Returns a new DELTA aggregation by comparing two cumulative measurements.
+	*/
+	diff(previous, current) {
+		const prevPv = previous.toPointValue();
+		const currPv = current.toPointValue();
+		/**
+		* If the SumAggregator is a monotonic one and the previous point value is
+		* greater than the current one, a reset is deemed to be happened.
+		* Return the current point value to prevent the value from been reset.
+		*/
+		if (this.monotonic && prevPv > currPv) return new SumAccumulation(current.startTime, this.monotonic, currPv, true);
+		return new SumAccumulation(current.startTime, this.monotonic, currPv - prevPv);
+	}
+	toMetricData(descriptor, aggregationTemporality, accumulationByAttributes, endTime) {
+		return {
+			descriptor,
+			aggregationTemporality,
+			dataPointType: 3,
+			dataPoints: accumulationByAttributes.map(([attributes, accumulation]) => {
+				return {
+					attributes,
+					startTime: accumulation.startTime,
+					endTime,
+					value: accumulation.toPointValue()
+				};
+			}),
+			isMonotonic: this.monotonic
+		};
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=Sum.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/Aggregation.mjs
+
+
+
+
+
+
+
+//#region src/view/Aggregation.ts
+/**
+* The default drop aggregation.
+*/
+var DropAggregation = class DropAggregation {
+	static DEFAULT_INSTANCE = new DropAggregator();
+	createAggregator(_instrument) {
+		return DropAggregation.DEFAULT_INSTANCE;
+	}
+};
+/**
+* The default sum aggregation.
+*/
+var SumAggregation = class SumAggregation {
+	static MONOTONIC_INSTANCE = new SumAggregator(true);
+	static NON_MONOTONIC_INSTANCE = new SumAggregator(false);
+	createAggregator(instrument) {
+		switch (instrument.type) {
+			case "COUNTER":
+			case "OBSERVABLE_COUNTER":
+			case "HISTOGRAM": return SumAggregation.MONOTONIC_INSTANCE;
+			default: return SumAggregation.NON_MONOTONIC_INSTANCE;
+		}
+	}
+};
+/**
+* The default last value aggregation.
+*/
+var LastValueAggregation = class LastValueAggregation {
+	static DEFAULT_INSTANCE = new LastValueAggregator();
+	createAggregator(_instrument) {
+		return LastValueAggregation.DEFAULT_INSTANCE;
+	}
+};
+/**
+* The default histogram aggregation.
+
+*/
+var HistogramAggregation = class HistogramAggregation {
+	static DEFAULT_INSTANCE = new HistogramAggregator([
+		0,
+		5,
+		10,
+		25,
+		50,
+		75,
+		100,
+		250,
+		500,
+		750,
+		1e3,
+		2500,
+		5e3,
+		7500,
+		1e4
+	], true);
+	createAggregator(_instrument) {
+		return HistogramAggregation.DEFAULT_INSTANCE;
+	}
+};
+/**
+* The explicit bucket histogram aggregation.
+*/
+var ExplicitBucketHistogramAggregation = class {
+	_boundaries;
+	_recordMinMax;
+	/**
+	* @param boundaries the bucket boundaries of the histogram aggregation
+	* @param _recordMinMax If set to true, min and max will be recorded. Otherwise, min and max will not be recorded.
+	*/
+	constructor(boundaries, recordMinMax = true) {
+		if (boundaries == null) throw new Error("ExplicitBucketHistogramAggregation should be created with explicit boundaries, if a single bucket histogram is required, please pass an empty array");
+		boundaries = boundaries.concat();
+		boundaries = boundaries.sort((a, b) => a - b);
+		const minusInfinityIndex = boundaries.lastIndexOf(-Infinity);
+		let infinityIndex = boundaries.indexOf(Infinity);
+		if (infinityIndex === -1) infinityIndex = void 0;
+		this._boundaries = boundaries.slice(minusInfinityIndex + 1, infinityIndex);
+		this._recordMinMax = recordMinMax;
+	}
+	createAggregator(_instrument) {
+		return new HistogramAggregator(this._boundaries, this._recordMinMax);
+	}
+};
+var ExponentialHistogramAggregation = class {
+	_maxSize;
+	_recordMinMax;
+	constructor(maxSize = 160, recordMinMax = true) {
+		this._maxSize = maxSize;
+		this._recordMinMax = recordMinMax;
+	}
+	createAggregator(_instrument) {
+		return new ExponentialHistogramAggregator(this._maxSize, this._recordMinMax);
+	}
+};
+/**
+* The default aggregation.
+*/
+var DefaultAggregation = class {
+	_resolve(instrument) {
+		switch (instrument.type) {
+			case "COUNTER":
+			case "UP_DOWN_COUNTER":
+			case "OBSERVABLE_COUNTER":
+			case "OBSERVABLE_UP_DOWN_COUNTER": return SUM_AGGREGATION;
+			case "GAUGE":
+			case "OBSERVABLE_GAUGE": return LAST_VALUE_AGGREGATION;
+			case "HISTOGRAM":
+				if (instrument.advice.explicitBucketBoundaries) return new ExplicitBucketHistogramAggregation(instrument.advice.explicitBucketBoundaries);
+				return HISTOGRAM_AGGREGATION;
+		}
+		src.diag.warn(`Unable to recognize instrument type: ${instrument.type}`);
+		return DROP_AGGREGATION;
+	}
+	createAggregator(instrument) {
+		return this._resolve(instrument).createAggregator(instrument);
+	}
+};
+const DROP_AGGREGATION = new DropAggregation();
+const SUM_AGGREGATION = new SumAggregation();
+const LAST_VALUE_AGGREGATION = new LastValueAggregation();
+const HISTOGRAM_AGGREGATION = new HistogramAggregation();
+new ExponentialHistogramAggregation();
+const DEFAULT_AGGREGATION = new DefaultAggregation();
+//#endregion
+
+
+//# sourceMappingURL=Aggregation.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/AggregationOption.mjs
+
+//#region src/view/AggregationOption.ts
+let AggregationType = /* @__PURE__ */ function(AggregationType) {
+	AggregationType[AggregationType["DEFAULT"] = 0] = "DEFAULT";
+	AggregationType[AggregationType["DROP"] = 1] = "DROP";
+	AggregationType[AggregationType["SUM"] = 2] = "SUM";
+	AggregationType[AggregationType["LAST_VALUE"] = 3] = "LAST_VALUE";
+	AggregationType[AggregationType["EXPLICIT_BUCKET_HISTOGRAM"] = 4] = "EXPLICIT_BUCKET_HISTOGRAM";
+	AggregationType[AggregationType["EXPONENTIAL_HISTOGRAM"] = 5] = "EXPONENTIAL_HISTOGRAM";
+	return AggregationType;
+}({});
+function toAggregation(option) {
+	switch (option.type) {
+		case 0: return DEFAULT_AGGREGATION;
+		case 1: return DROP_AGGREGATION;
+		case 2: return SUM_AGGREGATION;
+		case 3: return LAST_VALUE_AGGREGATION;
+		case 5: {
+			const expOption = option;
+			return new ExponentialHistogramAggregation(expOption.options?.maxSize, expOption.options?.recordMinMax);
+		}
+		case 4: {
+			const expOption = option;
+			if (expOption.options == null) return HISTOGRAM_AGGREGATION;
+			else return new ExplicitBucketHistogramAggregation(expOption.options?.boundaries, expOption.options?.recordMinMax);
+		}
+		default: throw new Error("Unsupported Aggregation");
+	}
+}
+//#endregion
+
+
+//# sourceMappingURL=AggregationOption.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/ViewRegistry.mjs
+//#region src/view/ViewRegistry.ts
+var ViewRegistry = class {
+	_registeredViews = [];
+	addView(view) {
+		this._registeredViews.push(view);
+	}
+	findViews(instrument, meter) {
+		return this._registeredViews.filter((registeredView) => {
+			return this._matchInstrument(registeredView.instrumentSelector, instrument) && this._matchMeter(registeredView.meterSelector, meter);
+		});
+	}
+	_matchInstrument(selector, instrument) {
+		return (selector.getType() === void 0 || instrument.type === selector.getType()) && selector.getNameFilter().match(instrument.name) && selector.getUnitFilter().match(instrument.unit);
+	}
+	_matchMeter(selector, meter) {
+		return selector.getNameFilter().match(meter.name) && (meter.version === void 0 || selector.getVersionFilter().match(meter.version)) && (meter.schemaUrl === void 0 || selector.getSchemaUrlFilter().match(meter.schemaUrl));
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=ViewRegistry.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/InstrumentDescriptor.mjs
+
+
+//#region src/InstrumentDescriptor.ts
+function createInstrumentDescriptor(name, type, options) {
+	if (!isValidName(name)) src.diag.warn(`Invalid metric name: "${name}". The metric name should be a ASCII string with a length no greater than 255 characters.`);
+	return {
+		name,
+		type,
+		description: options?.description ?? "",
+		unit: options?.unit ?? "",
+		valueType: options?.valueType ?? src.ValueType.DOUBLE,
+		advice: options?.advice ?? {}
+	};
+}
+function createInstrumentDescriptorWithView(view, instrument) {
+	return {
+		name: view.name ?? instrument.name,
+		description: view.description ?? instrument.description,
+		type: instrument.type,
+		unit: instrument.unit,
+		valueType: instrument.valueType,
+		advice: instrument.advice
+	};
+}
+function isDescriptorCompatibleWith(descriptor, otherDescriptor) {
+	return equalsCaseInsensitive(descriptor.name, otherDescriptor.name) && descriptor.unit === otherDescriptor.unit && descriptor.type === otherDescriptor.type && descriptor.valueType === otherDescriptor.valueType;
+}
+const NAME_REGEXP = /^[a-z][a-z0-9_.\-/]{0,254}$/i;
+function isValidName(name) {
+	return NAME_REGEXP.test(name);
+}
+//#endregion
+
+
+//# sourceMappingURL=InstrumentDescriptor.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/Instruments.mjs
+
+//#region src/Instruments.ts
+var SyncInstrument = class {
+	_writableMetricStorage;
+	_descriptor;
+	constructor(writableMetricStorage, descriptor) {
+		this._writableMetricStorage = writableMetricStorage;
+		this._descriptor = descriptor;
+	}
+	_record(value, attributes = {}, context) {
+		if (typeof value !== "number") {
+			src.diag.warn(`non-number value provided to metric ${this._descriptor.name}: ${value}`);
+			return;
+		}
+		if (this._descriptor.valueType === src.ValueType.INT && !Number.isInteger(value)) {
+			src.diag.warn(`INT value type cannot accept a floating-point value for ${this._descriptor.name}, ignoring the fractional digits.`);
+			value = Math.trunc(value);
+			if (!Number.isInteger(value)) return;
+		}
+		this._writableMetricStorage.record(value, attributes, context, Date.now());
+	}
+};
+/**
+* The class implements {@link UpDownCounter} interface.
+*/
+var UpDownCounterInstrument = class extends SyncInstrument {
+	/**
+	* Increment value of counter by the input. Inputs may be negative.
+	*/
+	add(value, attributes, ctx) {
+		this._record(value, attributes, ctx);
+	}
+};
+/**
+* The class implements {@link Counter} interface.
+*/
+var CounterInstrument = class extends SyncInstrument {
+	/**
+	* Increment value of counter by the input. Inputs may not be negative.
+	*/
+	add(value, attributes, ctx) {
+		if (value < 0) {
+			src.diag.warn(`negative value provided to counter ${this._descriptor.name}: ${value}`);
+			return;
+		}
+		this._record(value, attributes, ctx);
+	}
+};
+/**
+* The class implements {@link Gauge} interface.
+*/
+var GaugeInstrument = class extends SyncInstrument {
+	/**
+	* Records a measurement.
+	*/
+	record(value, attributes, ctx) {
+		this._record(value, attributes, ctx);
+	}
+};
+/**
+* The class implements {@link Histogram} interface.
+*/
+var HistogramInstrument = class extends SyncInstrument {
+	/**
+	* Records a measurement. Value of the measurement must not be negative.
+	*/
+	record(value, attributes, ctx) {
+		if (value < 0) {
+			src.diag.warn(`negative value provided to histogram ${this._descriptor.name}: ${value}`);
+			return;
+		}
+		this._record(value, attributes, ctx);
+	}
+};
+var ObservableInstrument = class {
+	/** @internal */
+	_metricStorages;
+	/** @internal */
+	_descriptor;
+	_observableRegistry;
+	constructor(descriptor, metricStorages, observableRegistry) {
+		this._descriptor = descriptor;
+		this._metricStorages = metricStorages;
+		this._observableRegistry = observableRegistry;
+	}
+	/**
+	* @see {Observable.addCallback}
+	*/
+	addCallback(callback) {
+		this._observableRegistry.addCallback(callback, this);
+	}
+	/**
+	* @see {Observable.removeCallback}
+	*/
+	removeCallback(callback) {
+		this._observableRegistry.removeCallback(callback, this);
+	}
+};
+var ObservableCounterInstrument = class extends ObservableInstrument {};
+var ObservableGaugeInstrument = class extends ObservableInstrument {};
+var ObservableUpDownCounterInstrument = class extends ObservableInstrument {};
+function isObservableInstrument(it) {
+	return it instanceof ObservableInstrument;
+}
+//#endregion
+
+
+//# sourceMappingURL=Instruments.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/Meter.mjs
+
+
+
+//#region src/Meter.ts
+/**
+* This class implements the {@link IMeter} interface.
+*/
+var Meter = class {
+	_meterSharedState;
+	constructor(meterSharedState) {
+		this._meterSharedState = meterSharedState;
+	}
+	/**
+	* Create a {@link Gauge} instrument.
+	*/
+	createGauge(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "GAUGE", options);
+		const storage = this._meterSharedState.registerMetricStorage(descriptor);
+		return new GaugeInstrument(storage, descriptor);
+	}
+	/**
+	* Create a {@link Histogram} instrument.
+	*/
+	createHistogram(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "HISTOGRAM", options);
+		const storage = this._meterSharedState.registerMetricStorage(descriptor);
+		return new HistogramInstrument(storage, descriptor);
+	}
+	/**
+	* Create a {@link Counter} instrument.
+	*/
+	createCounter(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "COUNTER", options);
+		const storage = this._meterSharedState.registerMetricStorage(descriptor);
+		return new CounterInstrument(storage, descriptor);
+	}
+	/**
+	* Create a {@link UpDownCounter} instrument.
+	*/
+	createUpDownCounter(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "UP_DOWN_COUNTER", options);
+		const storage = this._meterSharedState.registerMetricStorage(descriptor);
+		return new UpDownCounterInstrument(storage, descriptor);
+	}
+	/**
+	* Create a {@link ObservableGauge} instrument.
+	*/
+	createObservableGauge(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "OBSERVABLE_GAUGE", options);
+		const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+		return new ObservableGaugeInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+	}
+	/**
+	* Create a {@link ObservableCounter} instrument.
+	*/
+	createObservableCounter(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "OBSERVABLE_COUNTER", options);
+		const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+		return new ObservableCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+	}
+	/**
+	* Create a {@link ObservableUpDownCounter} instrument.
+	*/
+	createObservableUpDownCounter(name, options) {
+		const descriptor = createInstrumentDescriptor(name, "OBSERVABLE_UP_DOWN_COUNTER", options);
+		const storages = this._meterSharedState.registerAsyncMetricStorage(descriptor);
+		return new ObservableUpDownCounterInstrument(descriptor, storages, this._meterSharedState.observableRegistry);
+	}
+	/**
+	* @see {@link Meter.addBatchObservableCallback}
+	*/
+	addBatchObservableCallback(callback, observables) {
+		this._meterSharedState.observableRegistry.addBatchCallback(callback, observables);
+	}
+	/**
+	* @see {@link Meter.removeBatchObservableCallback}
+	*/
+	removeBatchObservableCallback(callback, observables) {
+		this._meterSharedState.observableRegistry.removeBatchCallback(callback, observables);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=Meter.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MetricStorage.mjs
+
+//#region src/state/MetricStorage.ts
+/**
+* Internal interface.
+*
+* Represents a storage from which we can collect metrics.
+*/
+var MetricStorage = class {
+	_instrumentDescriptor;
+	constructor(instrumentDescriptor) {
+		this._instrumentDescriptor = instrumentDescriptor;
+	}
+	getInstrumentDescriptor() {
+		return this._instrumentDescriptor;
+	}
+	updateDescription(description) {
+		this._instrumentDescriptor = createInstrumentDescriptor(this._instrumentDescriptor.name, this._instrumentDescriptor.type, {
+			description,
+			valueType: this._instrumentDescriptor.valueType,
+			unit: this._instrumentDescriptor.unit,
+			advice: this._instrumentDescriptor.advice
+		});
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MetricStorage.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/HashMap.mjs
+
+//#region src/state/HashMap.ts
+var HashMap = class {
+	_valueMap = /* @__PURE__ */ new Map();
+	_keyMap = /* @__PURE__ */ new Map();
+	_hash;
+	constructor(hash) {
+		this._hash = hash;
+	}
+	get(key, hashCode) {
+		hashCode ??= this._hash(key);
+		return this._valueMap.get(hashCode);
+	}
+	getOrDefault(key, defaultFactory) {
+		const hash = this._hash(key);
+		if (this._valueMap.has(hash)) return this._valueMap.get(hash);
+		const val = defaultFactory();
+		if (!this._keyMap.has(hash)) this._keyMap.set(hash, key);
+		this._valueMap.set(hash, val);
+		return val;
+	}
+	set(key, value, hashCode) {
+		hashCode ??= this._hash(key);
+		if (!this._keyMap.has(hashCode)) this._keyMap.set(hashCode, key);
+		this._valueMap.set(hashCode, value);
+	}
+	has(key, hashCode) {
+		hashCode ??= this._hash(key);
+		return this._valueMap.has(hashCode);
+	}
+	*keys() {
+		const keyIterator = this._keyMap.entries();
+		let next = keyIterator.next();
+		while (next.done !== true) {
+			yield [next.value[1], next.value[0]];
+			next = keyIterator.next();
+		}
+	}
+	*entries() {
+		const valueIterator = this._valueMap.entries();
+		let next = valueIterator.next();
+		while (next.done !== true) {
+			yield [
+				this._keyMap.get(next.value[0]),
+				next.value[1],
+				next.value[0]
+			];
+			next = valueIterator.next();
+		}
+	}
+	get size() {
+		return this._valueMap.size;
+	}
+};
+var AttributeHashMap = class extends HashMap {
+	constructor() {
+		super(hashAttributes);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=HashMap.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/DeltaMetricProcessor.mjs
+
+
+
+//#region src/state/DeltaMetricProcessor.ts
+/**
+* Internal interface.
+*
+* Allows synchronous collection of metrics. This processor should allow
+* allocation of new aggregation cells for metrics and convert cumulative
+* recording to delta data points.
+*/
+var DeltaMetricProcessor = class {
+	_activeCollectionStorage = new AttributeHashMap();
+	_cumulativeMemoStorage = new AttributeHashMap();
+	_cardinalityLimit;
+	_overflowAttributes = { "otel.metric.overflow": true };
+	_overflowHashCode;
+	_aggregator;
+	constructor(aggregator, aggregationCardinalityLimit) {
+		this._aggregator = aggregator;
+		this._cardinalityLimit = (aggregationCardinalityLimit ?? 2e3) - 1;
+		this._overflowHashCode = hashAttributes(this._overflowAttributes);
+	}
+	record(value, attributes, collectionTime) {
+		let accumulation = this._activeCollectionStorage.get(attributes);
+		if (!accumulation) {
+			const hrTime = millisToHrTime(collectionTime);
+			if (this._activeCollectionStorage.size >= this._cardinalityLimit) {
+				this._activeCollectionStorage.getOrDefault(this._overflowAttributes, () => this._aggregator.createAccumulation(hrTime))?.record(value);
+				return;
+			}
+			accumulation = this._aggregator.createAccumulation(hrTime);
+			this._activeCollectionStorage.set(attributes, accumulation);
+		}
+		accumulation?.record(value);
+	}
+	batchCumulate(measurements, collectionTime) {
+		for (const [originalAttributes, value, originalHashCode] of measurements.entries()) {
+			let attributes = originalAttributes;
+			let hashCode = originalHashCode;
+			const accumulation = this._aggregator.createAccumulation(collectionTime);
+			accumulation?.record(value);
+			let delta = accumulation;
+			if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+				const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+				delta = this._aggregator.diff(previous, accumulation);
+			} else if (this._cumulativeMemoStorage.size >= this._cardinalityLimit) {
+				attributes = this._overflowAttributes;
+				hashCode = this._overflowHashCode;
+				if (this._cumulativeMemoStorage.has(attributes, hashCode)) {
+					const previous = this._cumulativeMemoStorage.get(attributes, hashCode);
+					delta = this._aggregator.diff(previous, accumulation);
+				}
+			}
+			if (this._activeCollectionStorage.has(attributes, hashCode)) {
+				const active = this._activeCollectionStorage.get(attributes, hashCode);
+				delta = this._aggregator.merge(active, delta);
+			}
+			this._cumulativeMemoStorage.set(attributes, accumulation, hashCode);
+			this._activeCollectionStorage.set(attributes, delta, hashCode);
+		}
+	}
+	/**
+	* Returns a collection of delta metrics. Start time is the when first
+	* time event collected.
+	*/
+	collect() {
+		const unreportedDelta = this._activeCollectionStorage;
+		this._activeCollectionStorage = new AttributeHashMap();
+		return unreportedDelta;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=DeltaMetricProcessor.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/TemporalMetricProcessor.mjs
+
+
+//#region src/state/TemporalMetricProcessor.ts
+/**
+* Internal interface.
+*
+* Provides unique reporting for each collector. Allows synchronous collection
+* of metrics and reports given temporality values.
+*/
+var TemporalMetricProcessor = class TemporalMetricProcessor {
+	_aggregator;
+	_unreportedAccumulations = /* @__PURE__ */ new Map();
+	_reportHistory = /* @__PURE__ */ new Map();
+	constructor(aggregator, collectorHandles) {
+		this._aggregator = aggregator;
+		collectorHandles.forEach((handle) => {
+			this._unreportedAccumulations.set(handle, []);
+		});
+	}
+	/**
+	* Builds the {@link MetricData} streams to report against a specific MetricCollector.
+	* @param collector The information of the MetricCollector.
+	* @param collectors The registered collectors.
+	* @param instrumentDescriptor The instrumentation descriptor that these metrics generated with.
+	* @param currentAccumulations The current accumulation of metric data from instruments.
+	* @param collectionTime The current collection timestamp.
+	* @returns The {@link MetricData} points or `null`.
+	*/
+	buildMetrics(collector, instrumentDescriptor, currentAccumulations, collectionTime) {
+		this._stashAccumulations(currentAccumulations);
+		const unreportedAccumulations = this._getMergedUnreportedAccumulations(collector);
+		let result = unreportedAccumulations;
+		let aggregationTemporality;
+		if (this._reportHistory.has(collector)) {
+			const last = this._reportHistory.get(collector);
+			const lastCollectionTime = last.collectionTime;
+			aggregationTemporality = last.aggregationTemporality;
+			if (aggregationTemporality === 1) result = TemporalMetricProcessor.merge(last.accumulations, unreportedAccumulations, this._aggregator);
+			else result = TemporalMetricProcessor.calibrateStartTime(last.accumulations, unreportedAccumulations, lastCollectionTime);
+		} else aggregationTemporality = collector.selectAggregationTemporality(instrumentDescriptor.type);
+		this._reportHistory.set(collector, {
+			accumulations: result,
+			collectionTime,
+			aggregationTemporality
+		});
+		const accumulationRecords = AttributesMapToAccumulationRecords(result);
+		if (accumulationRecords.length === 0) return;
+		return this._aggregator.toMetricData(instrumentDescriptor, aggregationTemporality, accumulationRecords, collectionTime);
+	}
+	_stashAccumulations(currentAccumulation) {
+		const registeredCollectors = this._unreportedAccumulations.keys();
+		for (const collector of registeredCollectors) {
+			let stash = this._unreportedAccumulations.get(collector);
+			if (stash === void 0) {
+				stash = [];
+				this._unreportedAccumulations.set(collector, stash);
+			}
+			stash.push(currentAccumulation);
+		}
+	}
+	_getMergedUnreportedAccumulations(collector) {
+		let result = new AttributeHashMap();
+		const unreportedList = this._unreportedAccumulations.get(collector);
+		this._unreportedAccumulations.set(collector, []);
+		if (unreportedList === void 0) return result;
+		for (const it of unreportedList) result = TemporalMetricProcessor.merge(result, it, this._aggregator);
+		return result;
+	}
+	static merge(last, current, aggregator) {
+		const result = last;
+		const iterator = current.entries();
+		let next = iterator.next();
+		while (next.done !== true) {
+			const [key, record, hash] = next.value;
+			if (last.has(key, hash)) {
+				const lastAccumulation = last.get(key, hash);
+				const accumulation = aggregator.merge(lastAccumulation, record);
+				result.set(key, accumulation, hash);
+			} else result.set(key, record, hash);
+			next = iterator.next();
+		}
+		return result;
+	}
+	/**
+	* Calibrate the reported metric streams' startTime to lastCollectionTime. Leaves
+	* the new stream to be the initial observation time unchanged.
+	*/
+	static calibrateStartTime(last, current, lastCollectionTime) {
+		for (const [key, hash] of last.keys()) current.get(key, hash)?.setStartTime(lastCollectionTime);
+		return current;
+	}
+};
+function AttributesMapToAccumulationRecords(map) {
+	return Array.from(map.entries());
+}
+//#endregion
+
+
+//# sourceMappingURL=TemporalMetricProcessor.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/AsyncMetricStorage.mjs
+
+
+
+
+//#region src/state/AsyncMetricStorage.ts
+/**
+* Internal interface.
+*
+* Stores and aggregates {@link MetricData} for asynchronous instruments.
+*/
+var AsyncMetricStorage = class extends MetricStorage {
+	_aggregationCardinalityLimit;
+	_deltaMetricStorage;
+	_temporalMetricStorage;
+	_attributesProcessor;
+	constructor(_instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+		super(_instrumentDescriptor);
+		this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+		this._deltaMetricStorage = new DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+		this._temporalMetricStorage = new TemporalMetricProcessor(aggregator, collectorHandles);
+		this._attributesProcessor = attributesProcessor;
+	}
+	record(measurements, observationTime) {
+		if (this._attributesProcessor === void 0) {
+			this._deltaMetricStorage.batchCumulate(measurements, observationTime);
+			return;
+		}
+		const processed = new AttributeHashMap();
+		for (const [attributes, value] of measurements.entries()) processed.set(this._attributesProcessor.process(attributes), value);
+		this._deltaMetricStorage.batchCumulate(processed, observationTime);
+	}
+	/**
+	* Collects the metrics from this storage. The ObservableCallback is invoked
+	* during the collection.
+	*
+	* Note: This is a stateful operation and may reset any interval-related
+	* state for the MetricCollector.
+	*/
+	collect(collector, collectionTime) {
+		const accumulations = this._deltaMetricStorage.collect();
+		return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=AsyncMetricStorage.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/RegistrationConflicts.mjs
+//#region src/view/RegistrationConflicts.ts
+function getIncompatibilityDetails(existing, otherDescriptor) {
+	let incompatibility = "";
+	if (existing.unit !== otherDescriptor.unit) incompatibility += `\t- Unit '${existing.unit}' does not match '${otherDescriptor.unit}'\n`;
+	if (existing.type !== otherDescriptor.type) incompatibility += `\t- Type '${existing.type}' does not match '${otherDescriptor.type}'\n`;
+	if (existing.valueType !== otherDescriptor.valueType) incompatibility += `\t- Value Type '${existing.valueType}' does not match '${otherDescriptor.valueType}'\n`;
+	if (existing.description !== otherDescriptor.description) incompatibility += `\t- Description '${existing.description}' does not match '${otherDescriptor.description}'\n`;
+	return incompatibility;
+}
+function getValueTypeConflictResolutionRecipe(existing, otherDescriptor) {
+	return `\t- use valueType '${existing.valueType}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+function getUnitConflictResolutionRecipe(existing, otherDescriptor) {
+	return `\t- use unit '${existing.unit}' on instrument creation or use an instrument name other than '${otherDescriptor.name}'`;
+}
+function getTypeConflictResolutionRecipe(existing, otherDescriptor) {
+	const selector = {
+		name: otherDescriptor.name,
+		type: otherDescriptor.type,
+		unit: otherDescriptor.unit
+	};
+	const selectorString = JSON.stringify(selector);
+	return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'`;
+}
+function getDescriptionResolutionRecipe(existing, otherDescriptor) {
+	const selector = {
+		name: otherDescriptor.name,
+		type: otherDescriptor.type,
+		unit: otherDescriptor.unit
+	};
+	const selectorString = JSON.stringify(selector);
+	return `\t- create a new view with a name other than '${existing.name}' and InstrumentSelector '${selectorString}'
+    \t- OR - create a new view with the name ${existing.name} and description '${existing.description}' and InstrumentSelector ${selectorString}
+    \t- OR - create a new view with the name ${otherDescriptor.name} and description '${existing.description}' and InstrumentSelector ${selectorString}`;
+}
+function getConflictResolutionRecipe(existing, otherDescriptor) {
+	if (existing.valueType !== otherDescriptor.valueType) return getValueTypeConflictResolutionRecipe(existing, otherDescriptor);
+	if (existing.unit !== otherDescriptor.unit) return getUnitConflictResolutionRecipe(existing, otherDescriptor);
+	if (existing.type !== otherDescriptor.type) return getTypeConflictResolutionRecipe(existing, otherDescriptor);
+	if (existing.description !== otherDescriptor.description) return getDescriptionResolutionRecipe(existing, otherDescriptor);
+	return "";
+}
+//#endregion
+
+
+//# sourceMappingURL=RegistrationConflicts.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MetricStorageRegistry.mjs
+
+
+
+//#region src/state/MetricStorageRegistry.ts
+/**
+* Internal class for storing {@link MetricStorage}
+*/
+var MetricStorageRegistry = class MetricStorageRegistry {
+	_sharedRegistry = /* @__PURE__ */ new Map();
+	_perCollectorRegistry = /* @__PURE__ */ new Map();
+	static create() {
+		return new MetricStorageRegistry();
+	}
+	getStorages(collector) {
+		let storages = [];
+		for (const metricStorages of this._sharedRegistry.values()) storages = storages.concat(metricStorages);
+		const perCollectorStorages = this._perCollectorRegistry.get(collector);
+		if (perCollectorStorages != null) for (const metricStorages of perCollectorStorages.values()) storages = storages.concat(metricStorages);
+		return storages;
+	}
+	register(storage) {
+		this._registerStorage(storage, this._sharedRegistry);
+	}
+	registerForCollector(collector, storage) {
+		let storageMap = this._perCollectorRegistry.get(collector);
+		if (storageMap == null) {
+			storageMap = /* @__PURE__ */ new Map();
+			this._perCollectorRegistry.set(collector, storageMap);
+		}
+		this._registerStorage(storage, storageMap);
+	}
+	findOrUpdateCompatibleStorage(expectedDescriptor) {
+		const storages = this._sharedRegistry.get(expectedDescriptor.name);
+		if (storages === void 0) return null;
+		return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+	}
+	findOrUpdateCompatibleCollectorStorage(collector, expectedDescriptor) {
+		const storageMap = this._perCollectorRegistry.get(collector);
+		if (storageMap === void 0) return null;
+		const storages = storageMap.get(expectedDescriptor.name);
+		if (storages === void 0) return null;
+		return this._findOrUpdateCompatibleStorage(expectedDescriptor, storages);
+	}
+	_registerStorage(storage, storageMap) {
+		const descriptor = storage.getInstrumentDescriptor();
+		const storages = storageMap.get(descriptor.name);
+		if (storages === void 0) {
+			storageMap.set(descriptor.name, [storage]);
+			return;
+		}
+		storages.push(storage);
+	}
+	_findOrUpdateCompatibleStorage(expectedDescriptor, existingStorages) {
+		let compatibleStorage = null;
+		for (const existingStorage of existingStorages) {
+			const existingDescriptor = existingStorage.getInstrumentDescriptor();
+			if (isDescriptorCompatibleWith(existingDescriptor, expectedDescriptor)) {
+				if (existingDescriptor.description !== expectedDescriptor.description) {
+					if (expectedDescriptor.description.length > existingDescriptor.description.length) existingStorage.updateDescription(expectedDescriptor.description);
+					src.diag.warn("A view or instrument with the name ", expectedDescriptor.name, " has already been registered, but has a different description and is incompatible with another registered view.\n", "Details:\n", getIncompatibilityDetails(existingDescriptor, expectedDescriptor), "The longer description will be used.\nTo resolve the conflict:", getConflictResolutionRecipe(existingDescriptor, expectedDescriptor));
+				}
+				compatibleStorage = existingStorage;
+			} else src.diag.warn("A view or instrument with the name ", expectedDescriptor.name, " has already been registered and is incompatible with another registered view.\n", "Details:\n", getIncompatibilityDetails(existingDescriptor, expectedDescriptor), "To resolve the conflict:\n", getConflictResolutionRecipe(existingDescriptor, expectedDescriptor));
+		}
+		return compatibleStorage;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MetricStorageRegistry.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MultiWritableMetricStorage.mjs
+
+//#region src/state/MultiWritableMetricStorage.ts
+/**
+* Internal interface.
+*/
+var MultiMetricStorage = class {
+	_backingStorages;
+	hasAttributeProcessor;
+	constructor(backingStorages) {
+		this._backingStorages = backingStorages;
+		this.hasAttributeProcessor = backingStorages.some((s) => s.hasAttributeProcessor);
+	}
+	record(value, attributes, context$1, recordTime) {
+		if (this.hasAttributeProcessor && context$1 === void 0) context$1 = src.context.active();
+		const storages = this._backingStorages;
+		for (let i = 0; i < storages.length; i++) storages[i].record(value, attributes, context$1, recordTime);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MultiWritableMetricStorage.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/ObservableResult.mjs
+
+
+
+//#region src/ObservableResult.ts
+/**
+* The class implements {@link ObservableResult} interface.
+*/
+var ObservableResultImpl = class {
+	/**
+	* @internal
+	*/
+	_buffer = new AttributeHashMap();
+	_instrumentName;
+	_valueType;
+	constructor(instrumentName, valueType) {
+		this._instrumentName = instrumentName;
+		this._valueType = valueType;
+	}
+	/**
+	* Observe a measurement of the value associated with the given attributes.
+	*/
+	observe(value, attributes = {}) {
+		if (typeof value !== "number") {
+			src.diag.warn(`non-number value provided to metric ${this._instrumentName}: ${value}`);
+			return;
+		}
+		if (this._valueType === src.ValueType.INT && !Number.isInteger(value)) {
+			src.diag.warn(`INT value type cannot accept a floating-point value for ${this._instrumentName}, ignoring the fractional digits.`);
+			value = Math.trunc(value);
+			if (!Number.isInteger(value)) return;
+		}
+		this._buffer.set(attributes, value);
+	}
+};
+/**
+* The class implements {@link BatchObservableCallback} interface.
+*/
+var BatchObservableResultImpl = class {
+	/**
+	* @internal
+	*/
+	_buffer = /* @__PURE__ */ new Map();
+	/**
+	* Observe a measurement of the value associated with the given attributes.
+	*/
+	observe(metric, value, attributes = {}) {
+		if (!isObservableInstrument(metric)) return;
+		let map = this._buffer.get(metric);
+		if (map == null) {
+			map = new AttributeHashMap();
+			this._buffer.set(metric, map);
+		}
+		if (typeof value !== "number") {
+			src.diag.warn(`non-number value provided to metric ${metric._descriptor.name}: ${value}`);
+			return;
+		}
+		if (metric._descriptor.valueType === src.ValueType.INT && !Number.isInteger(value)) {
+			src.diag.warn(`INT value type cannot accept a floating-point value for ${metric._descriptor.name}, ignoring the fractional digits.`);
+			value = Math.trunc(value);
+			if (!Number.isInteger(value)) return;
+		}
+		map.set(attributes, value);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=ObservableResult.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/ObservableRegistry.mjs
+
+
+
+
+//#region src/state/ObservableRegistry.ts
+/**
+* An internal interface for managing ObservableCallbacks.
+*
+* Every registered callback associated with a set of instruments are be evaluated
+* exactly once during collection prior to reading data for that instrument.
+*/
+var ObservableRegistry = class {
+	_callbacks = [];
+	_batchCallbacks = [];
+	addCallback(callback, instrument) {
+		if (this._findCallback(callback, instrument) >= 0) return;
+		this._callbacks.push({
+			callback,
+			instrument
+		});
+	}
+	removeCallback(callback, instrument) {
+		const idx = this._findCallback(callback, instrument);
+		if (idx < 0) return;
+		this._callbacks.splice(idx, 1);
+	}
+	addBatchCallback(callback, instruments) {
+		const observableInstruments = new Set(instruments.filter(isObservableInstrument));
+		if (observableInstruments.size === 0) {
+			src.diag.error("BatchObservableCallback is not associated with valid instruments", instruments);
+			return;
+		}
+		if (this._findBatchCallback(callback, observableInstruments) >= 0) return;
+		this._batchCallbacks.push({
+			callback,
+			instruments: observableInstruments
+		});
+	}
+	removeBatchCallback(callback, instruments) {
+		const observableInstruments = new Set(instruments.filter(isObservableInstrument));
+		const idx = this._findBatchCallback(callback, observableInstruments);
+		if (idx < 0) return;
+		this._batchCallbacks.splice(idx, 1);
+	}
+	/**
+	* @returns a promise of rejected reasons for invoking callbacks.
+	*/
+	async observe(collectionTime, timeoutMillis) {
+		const callbackFutures = this._observeCallbacks(collectionTime, timeoutMillis);
+		const batchCallbackFutures = this._observeBatchCallbacks(collectionTime, timeoutMillis);
+		return (await Promise.allSettled([...callbackFutures, ...batchCallbackFutures])).filter((result) => result.status === "rejected").map((result) => result.reason);
+	}
+	_observeCallbacks(observationTime, timeoutMillis) {
+		return this._callbacks.map(async ({ callback, instrument }) => {
+			const observableResult = new ObservableResultImpl(instrument._descriptor.name, instrument._descriptor.valueType);
+			let callPromise = Promise.resolve(callback(observableResult));
+			if (timeoutMillis != null) callPromise = callWithTimeout(callPromise, timeoutMillis);
+			await callPromise;
+			instrument._metricStorages.forEach((metricStorage) => {
+				metricStorage.record(observableResult._buffer, observationTime);
+			});
+		});
+	}
+	_observeBatchCallbacks(observationTime, timeoutMillis) {
+		return this._batchCallbacks.map(async ({ callback, instruments }) => {
+			const observableResult = new BatchObservableResultImpl();
+			let callPromise = Promise.resolve(callback(observableResult));
+			if (timeoutMillis != null) callPromise = callWithTimeout(callPromise, timeoutMillis);
+			await callPromise;
+			instruments.forEach((instrument) => {
+				const buffer = observableResult._buffer.get(instrument);
+				if (buffer == null) return;
+				instrument._metricStorages.forEach((metricStorage) => {
+					metricStorage.record(buffer, observationTime);
+				});
+			});
+		});
+	}
+	_findCallback(callback, instrument) {
+		return this._callbacks.findIndex((record) => {
+			return record.callback === callback && record.instrument === instrument;
+		});
+	}
+	_findBatchCallback(callback, instruments) {
+		return this._batchCallbacks.findIndex((record) => {
+			return record.callback === callback && setEquals(record.instruments, instruments);
+		});
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=ObservableRegistry.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/SyncMetricStorage.mjs
+
+
+
+
+//#region src/state/SyncMetricStorage.ts
+/**
+* Internal interface.
+*
+* Stores and aggregates {@link MetricData} for synchronous instruments.
+*/
+var SyncMetricStorage = class extends MetricStorage {
+	_aggregationCardinalityLimit;
+	_deltaMetricStorage;
+	_temporalMetricStorage;
+	_attributesProcessor;
+	constructor(instrumentDescriptor, aggregator, attributesProcessor, collectorHandles, aggregationCardinalityLimit) {
+		super(instrumentDescriptor);
+		this._aggregationCardinalityLimit = aggregationCardinalityLimit;
+		this._deltaMetricStorage = new DeltaMetricProcessor(aggregator, this._aggregationCardinalityLimit);
+		this._temporalMetricStorage = new TemporalMetricProcessor(aggregator, collectorHandles);
+		this._attributesProcessor = attributesProcessor;
+		this.hasAttributeProcessor = attributesProcessor !== void 0;
+	}
+	hasAttributeProcessor;
+	record(value, attributes, context$1, recordTime) {
+		if (this._attributesProcessor !== void 0) attributes = this._attributesProcessor.process(attributes, context$1 ?? src.context.active());
+		this._deltaMetricStorage.record(value, attributes, recordTime);
+	}
+	/**
+	* Collects the metrics from this storage.
+	*
+	* Note: This is a stateful operation and may reset any interval-related
+	* state for the MetricCollector.
+	*/
+	collect(collector, collectionTime) {
+		const accumulations = this._deltaMetricStorage.collect();
+		return this._temporalMetricStorage.buildMetrics(collector, this._instrumentDescriptor, accumulations, collectionTime);
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=SyncMetricStorage.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MeterSharedState.mjs
+
+
+
+
+
+
+
+//#region src/state/MeterSharedState.ts
+/**
+* An internal record for shared meter provider states.
+*/
+var MeterSharedState = class {
+	metricStorageRegistry = new MetricStorageRegistry();
+	observableRegistry = new ObservableRegistry();
+	meter;
+	_meterProviderSharedState;
+	_instrumentationScope;
+	constructor(meterProviderSharedState, instrumentationScope) {
+		this.meter = new Meter(this);
+		this._meterProviderSharedState = meterProviderSharedState;
+		this._instrumentationScope = instrumentationScope;
+	}
+	registerMetricStorage(descriptor) {
+		const storages = this._registerMetricStorage(descriptor, SyncMetricStorage);
+		if (storages.length === 1) return storages[0];
+		return new MultiMetricStorage(storages);
+	}
+	registerAsyncMetricStorage(descriptor) {
+		return this._registerMetricStorage(descriptor, AsyncMetricStorage);
+	}
+	/**
+	* @param collector opaque handle of {@link MetricCollector} which initiated the collection.
+	* @param collectionTime the HrTime at which the collection was initiated.
+	* @param options options for collection.
+	* @returns the list of metric data collected.
+	*/
+	async collect(collector, collectionTime, options) {
+		/**
+		* 1. Call all observable callbacks first.
+		* 2. Collect metric result for the collector.
+		*/
+		const errors = await this.observableRegistry.observe(collectionTime, options?.timeoutMillis);
+		const storages = this.metricStorageRegistry.getStorages(collector);
+		if (storages.length === 0) return null;
+		const metricDataList = [];
+		storages.forEach((metricStorage) => {
+			const metricData = metricStorage.collect(collector, collectionTime);
+			if (metricData != null) metricDataList.push(metricData);
+		});
+		if (metricDataList.length === 0) return { errors };
+		return {
+			scopeMetrics: {
+				scope: this._instrumentationScope,
+				metrics: metricDataList
+			},
+			errors
+		};
+	}
+	_registerMetricStorage(descriptor, MetricStorageType) {
+		let storages = this._meterProviderSharedState.viewRegistry.findViews(descriptor, this._instrumentationScope).map((view) => {
+			const viewDescriptor = createInstrumentDescriptorWithView(view, descriptor);
+			const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleStorage(viewDescriptor);
+			if (compatibleStorage != null) return compatibleStorage;
+			const viewStorage = new MetricStorageType(viewDescriptor, view.aggregation.createAggregator(viewDescriptor), view.attributesProcessor, this._meterProviderSharedState.metricCollectors, view.aggregationCardinalityLimit);
+			this.metricStorageRegistry.register(viewStorage);
+			return viewStorage;
+		});
+		if (storages.length === 0) {
+			const collectorStorages = this._meterProviderSharedState.selectAggregations(descriptor.type).map(([collector, aggregation]) => {
+				const compatibleStorage = this.metricStorageRegistry.findOrUpdateCompatibleCollectorStorage(collector, descriptor);
+				if (compatibleStorage != null) return compatibleStorage;
+				const aggregator = aggregation.createAggregator(descriptor);
+				const cardinalityLimit = collector.selectCardinalityLimit(descriptor.type);
+				const storage = new MetricStorageType(descriptor, aggregator, void 0, [collector], cardinalityLimit);
+				this.metricStorageRegistry.registerForCollector(collector, storage);
+				return storage;
+			});
+			storages = storages.concat(collectorStorages);
+		}
+		return storages;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MeterSharedState.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MeterProviderSharedState.mjs
+
+
+
+
+//#region src/state/MeterProviderSharedState.ts
+/**
+* An internal record for shared meter provider states.
+*/
+var MeterProviderSharedState = class {
+	viewRegistry = new ViewRegistry();
+	metricCollectors = [];
+	meterSharedStates = /* @__PURE__ */ new Map();
+	resource;
+	constructor(resource) {
+		this.resource = resource;
+	}
+	getMeterSharedState(instrumentationScope) {
+		const id = instrumentationScopeId(instrumentationScope);
+		let meterSharedState = this.meterSharedStates.get(id);
+		if (meterSharedState == null) {
+			meterSharedState = new MeterSharedState(this, instrumentationScope);
+			this.meterSharedStates.set(id, meterSharedState);
+		}
+		return meterSharedState;
+	}
+	selectAggregations(instrumentType) {
+		const result = [];
+		for (const collector of this.metricCollectors) result.push([collector, toAggregation(collector.selectAggregation(instrumentType))]);
+		return result;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MeterProviderSharedState.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/state/MetricCollector.mjs
+
+//#region src/state/MetricCollector.ts
+/**
+* An internal opaque interface that the MetricReader receives as
+* MetricProducer. It acts as the storage key to the internal metric stream
+* state for each MetricReader.
+*/
+var MetricCollector = class {
+	_sharedState;
+	_metricReader;
+	constructor(sharedState, metricReader) {
+		this._sharedState = sharedState;
+		this._metricReader = metricReader;
+	}
+	async collect(options) {
+		const collectionTime = millisToHrTime(Date.now());
+		const scopeMetrics = [];
+		const errors = [];
+		const meterCollectionPromises = Array.from(this._sharedState.meterSharedStates.values()).map(async (meterSharedState) => {
+			const current = await meterSharedState.collect(this, collectionTime, options);
+			if (current?.scopeMetrics != null) scopeMetrics.push(current.scopeMetrics);
+			if (current?.errors != null) errors.push(...current.errors);
+		});
+		await Promise.all(meterCollectionPromises);
+		return {
+			resourceMetrics: {
+				resource: this._sharedState.resource,
+				scopeMetrics
+			},
+			errors
+		};
+	}
+	/**
+	* Delegates for MetricReader.forceFlush.
+	*/
+	async forceFlush(options) {
+		await this._metricReader.forceFlush(options);
+	}
+	/**
+	* Delegates for MetricReader.shutdown.
+	*/
+	async shutdown(options) {
+		await this._metricReader.shutdown(options);
+	}
+	selectAggregationTemporality(instrumentType) {
+		return this._metricReader.selectAggregationTemporality(instrumentType);
+	}
+	selectAggregation(instrumentType) {
+		return this._metricReader.selectAggregation(instrumentType);
+	}
+	/**
+	* Select the cardinality limit for the given {@link InstrumentType} for this
+	* collector.
+	*/
+	selectCardinalityLimit(instrumentType) {
+		return this._metricReader.selectCardinalityLimit?.(instrumentType) ?? 2e3;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MetricCollector.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/Predicate.mjs
+//#region src/view/Predicate.ts
+const ESCAPE = /[\^$\\.+?()[\]{}|]/g;
+/**
+* Wildcard pattern predicate, supports patterns like `*`, `foo*`, `*bar`.
+*/
+var PatternPredicate = class PatternPredicate {
+	_matchAll;
+	_regexp;
+	constructor(pattern) {
+		if (pattern === "*") {
+			this._matchAll = true;
+			this._regexp = /.*/;
+		} else {
+			this._matchAll = false;
+			this._regexp = new RegExp(PatternPredicate.escapePattern(pattern));
+		}
+	}
+	match(str) {
+		if (this._matchAll) return true;
+		return this._regexp.test(str);
+	}
+	static escapePattern(pattern) {
+		return `^${pattern.replace(ESCAPE, "\\$&").replace("*", ".*")}$`;
+	}
+	static hasWildcard(pattern) {
+		return pattern.includes("*");
+	}
+};
+var ExactPredicate = class {
+	_matchAll;
+	_pattern;
+	constructor(pattern) {
+		this._matchAll = pattern === void 0;
+		this._pattern = pattern;
+	}
+	match(str) {
+		if (this._matchAll) return true;
+		if (str === this._pattern) return true;
+		return false;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=Predicate.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/AttributesProcessor.mjs
+//#region src/view/AttributesProcessor.ts
+var NoopAttributesProcessor = class {
+	process(incoming, _context) {
+		return incoming;
+	}
+};
+var MultiAttributesProcessor = class {
+	_processors;
+	constructor(processors) {
+		this._processors = processors;
+	}
+	process(incoming, context) {
+		let filteredAttributes = incoming;
+		for (const processor of this._processors) filteredAttributes = processor.process(filteredAttributes, context);
+		return filteredAttributes;
+	}
+};
+var AllowListProcessor = class {
+	_allowedAttributeNames;
+	constructor(allowedAttributeNames) {
+		this._allowedAttributeNames = new Set(allowedAttributeNames);
+	}
+	process(incoming, _context) {
+		const filteredAttributes = {};
+		for (const attributeName in incoming) if (Object.prototype.hasOwnProperty.call(incoming, attributeName) && this._allowedAttributeNames.has(attributeName)) filteredAttributes[attributeName] = incoming[attributeName];
+		return filteredAttributes;
+	}
+};
+var DenyListProcessor = class {
+	_deniedAttributeNames;
+	constructor(deniedAttributeNames) {
+		this._deniedAttributeNames = new Set(deniedAttributeNames);
+	}
+	process(incoming, _context) {
+		const filteredAttributes = {};
+		for (const attributeName in incoming) if (Object.prototype.hasOwnProperty.call(incoming, attributeName) && !this._deniedAttributeNames.has(attributeName)) filteredAttributes[attributeName] = incoming[attributeName];
+		return filteredAttributes;
+	}
+};
+/**
+* @internal
+*
+* Create an {@link IAttributesProcessor} that acts as a simple pass-through for attributes.
+*/
+function createNoopAttributesProcessor() {
+	return NOOP;
+}
+/**
+* @internal
+*
+* Create an {@link IAttributesProcessor} that applies all processors from the provided list in order.
+*
+* @param processors Processors to apply in order.
+*/
+function createMultiAttributesProcessor(processors) {
+	return new MultiAttributesProcessor(processors);
+}
+/**
+* Create an {@link IAttributesProcessor} that filters by allowed attribute names and drops any names that are not in the
+* allow list.
+*/
+function createAllowListAttributesProcessor(attributeAllowList) {
+	return new AllowListProcessor(attributeAllowList);
+}
+/**
+* Create an {@link IAttributesProcessor} that drops attributes based on the names provided in the deny list
+*/
+function createDenyListAttributesProcessor(attributeDenyList) {
+	return new DenyListProcessor(attributeDenyList);
+}
+const NOOP = new NoopAttributesProcessor();
+//#endregion
+
+
+//# sourceMappingURL=AttributesProcessor.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/InstrumentSelector.mjs
+
+//#region src/view/InstrumentSelector.ts
+var InstrumentSelector = class {
+	_nameFilter;
+	_type;
+	_unitFilter;
+	constructor(criteria) {
+		this._nameFilter = new PatternPredicate(criteria?.name ?? "*");
+		this._type = criteria?.type;
+		this._unitFilter = new ExactPredicate(criteria?.unit);
+	}
+	getType() {
+		return this._type;
+	}
+	getNameFilter() {
+		return this._nameFilter;
+	}
+	getUnitFilter() {
+		return this._unitFilter;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=InstrumentSelector.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/MeterSelector.mjs
+
+//#region src/view/MeterSelector.ts
+var MeterSelector = class {
+	_nameFilter;
+	_versionFilter;
+	_schemaUrlFilter;
+	constructor(criteria) {
+		this._nameFilter = new ExactPredicate(criteria?.name);
+		this._versionFilter = new ExactPredicate(criteria?.version);
+		this._schemaUrlFilter = new ExactPredicate(criteria?.schemaUrl);
+	}
+	getNameFilter() {
+		return this._nameFilter;
+	}
+	/**
+	* TODO: semver filter? no spec yet.
+	*/
+	getVersionFilter() {
+		return this._versionFilter;
+	}
+	getSchemaUrlFilter() {
+		return this._schemaUrlFilter;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MeterSelector.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/view/View.mjs
+
+
+
+
+
+//#region src/view/View.ts
+function isSelectorNotProvided(options) {
+	return options.instrumentName == null && options.instrumentType == null && options.instrumentUnit == null && options.meterName == null && options.meterVersion == null && options.meterSchemaUrl == null;
+}
+function validateViewOptions(viewOptions) {
+	if (isSelectorNotProvided(viewOptions)) throw new Error("Cannot create view with no selector arguments supplied");
+	if (viewOptions.name != null && (viewOptions?.instrumentName == null || PatternPredicate.hasWildcard(viewOptions.instrumentName))) throw new Error("Views with a specified name must be declared with an instrument selector that selects at most one instrument per meter.");
+}
+/**
+* Can be passed to a {@link MeterProvider} to select instruments and alter their metric stream.
+*/
+var View = class {
+	name;
+	description;
+	aggregation;
+	attributesProcessor;
+	instrumentSelector;
+	meterSelector;
+	aggregationCardinalityLimit;
+	/**
+	* Create a new {@link View} instance.
+	*
+	* Parameters can be categorized as two types:
+	*  Instrument selection criteria: Used to describe the instrument(s) this view will be applied to.
+	*  Will be treated as additive (the Instrument has to meet all the provided criteria to be selected).
+	*
+	*  Metric stream altering: Alter the metric stream of instruments selected by instrument selection criteria.
+	*
+	* @param viewOptions {@link ViewOptions} for altering the metric stream and instrument selection.
+	* @param viewOptions.name
+	* Alters the metric stream:
+	*  This will be used as the name of the metrics stream.
+	*  If not provided, the original Instrument name will be used.
+	* @param viewOptions.description
+	* Alters the metric stream:
+	*  This will be used as the description of the metrics stream.
+	*  If not provided, the original Instrument description will be used by default.
+	* @param viewOptions.attributesProcessors
+	* Alters the metric stream:
+	*  If provided, the attributes will be modified as defined by the added processors.
+	*  If not provided, all attribute keys will be used by default.
+	* @param viewOptions.aggregationCardinalityLimit
+	* Alters the metric stream:
+	*  Sets a limit on the number of unique attribute combinations (cardinality) that can be aggregated.
+	*  If not provided, the default limit of 2000 will be used.
+	* @param viewOptions.aggregation
+	* Alters the metric stream:
+	*  Alters the {@link Aggregation} of the metric stream.
+	* @param viewOptions.instrumentName
+	* Instrument selection criteria:
+	*  Original name of the Instrument(s) with wildcard support.
+	* @param viewOptions.instrumentType
+	* Instrument selection criteria:
+	*  The original type of the Instrument(s).
+	* @param viewOptions.instrumentUnit
+	* Instrument selection criteria:
+	*  The unit of the Instrument(s).
+	* @param viewOptions.meterName
+	* Instrument selection criteria:
+	*  The name of the Meter. No wildcard support, name must match the meter exactly.
+	* @param viewOptions.meterVersion
+	* Instrument selection criteria:
+	*  The version of the Meter. No wildcard support, version must match exactly.
+	* @param viewOptions.meterSchemaUrl
+	* Instrument selection criteria:
+	*  The schema URL of the Meter. No wildcard support, schema URL must match exactly.
+	*
+	* @example
+	* // Create a view that changes the Instrument 'my.instrument' to use to an
+	* // ExplicitBucketHistogramAggregation with the boundaries [20, 30, 40]
+	* new View({
+	*   aggregation: new ExplicitBucketHistogramAggregation([20, 30, 40]),
+	*   instrumentName: 'my.instrument'
+	* })
+	*/
+	constructor(viewOptions) {
+		validateViewOptions(viewOptions);
+		if (viewOptions.attributesProcessors != null) this.attributesProcessor = createMultiAttributesProcessor(viewOptions.attributesProcessors);
+		else this.attributesProcessor = createNoopAttributesProcessor();
+		this.name = viewOptions.name;
+		this.description = viewOptions.description;
+		this.aggregation = toAggregation(viewOptions.aggregation ?? { type: 0 });
+		this.instrumentSelector = new InstrumentSelector({
+			name: viewOptions.instrumentName,
+			type: viewOptions.instrumentType,
+			unit: viewOptions.instrumentUnit
+		});
+		this.meterSelector = new MeterSelector({
+			name: viewOptions.meterName,
+			version: viewOptions.meterVersion,
+			schemaUrl: viewOptions.meterSchemaUrl
+		});
+		this.aggregationCardinalityLimit = viewOptions.aggregationCardinalityLimit;
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=View.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/resources/dist/utils.mjs
+//#region src/utils.ts
+const isPromiseLike = (val) => {
+	return val !== null && typeof val === "object" && typeof val.then === "function";
+};
+//#endregion
+
+
+//# sourceMappingURL=utils.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/common/attributes.mjs
+
+//#region src/common/attributes.ts
+let AddAttributeDecision = /* @__PURE__ */ function(AddAttributeDecision) {
+	AddAttributeDecision[AddAttributeDecision["DROP_UNDEFINED"] = 0] = "DROP_UNDEFINED";
+	AddAttributeDecision[AddAttributeDecision["DROP_INVALID"] = 1] = "DROP_INVALID";
+	AddAttributeDecision[AddAttributeDecision["DROP_LIMIT_REACHED"] = 2] = "DROP_LIMIT_REACHED";
+	AddAttributeDecision[AddAttributeDecision["ADD_NEW"] = 3] = "ADD_NEW";
+	AddAttributeDecision[AddAttributeDecision["ADD_OVERWRITE_EXISTING"] = 4] = "ADD_OVERWRITE_EXISTING";
+	return AddAttributeDecision;
+}({});
+const DEFAULT_ATTRIBUTE_LIMITS = {
+	attributeCountLimit: 128,
+	attributeValueLengthLimit: Infinity
+};
+/**
+* Maybe add the `key`/`val` attribute to the given `attributes`.
+* - "Maybe" because this ensures the `key` is valid (the string is not empty),
+*   the `val` is an accepted spec AnyValue type (see `isAnyValue` below),
+*   and the attribute does not need to be dropped because of a count limit.
+*   Note that the TypeScript `AnyValue` type is *looser* than the spec
+*   `AnyValue`.
+* - This also applies attribute count and value length limits.
+* - This returns an `AddAttributeDecision` enum value indicating whether,
+*   why, and how the attribute was added. This can be relevant for the
+*   caller updating metrics (e.g. `droppedAttributesCount`).
+*/
+function maybeAddAttribute(opts) {
+	return maybeAddAttributeInternal(opts, isAnyValue);
+}
+/**
+* A version of `maybeAddAttribute` that limits allowed attribute value
+* types to "simple" types (`SimpleAttributeValue`).
+*/
+function maybeAddSimpleAttribute(opts) {
+	return maybeAddAttributeInternal(opts, isSimpleAttributeValue);
+}
+function maybeAddAttributeInternal(opts, isValidValue) {
+	if (opts.value === void 0) return 0;
+	if (opts.key.length === 0) {
+		diag.warn(`Invalid attribute key: ${opts.key}`);
+		return 1;
+	}
+	const isNewKey = !Object.hasOwn(opts.attributes, opts.key);
+	if (isNewKey && opts.currentAttributesCount >= opts.limits.attributeCountLimit) return 2;
+	if (!isValidValue(opts.value)) {
+		diag.warn(`Invalid attribute value set for key: ${opts.key}`);
+		return 1;
+	}
+	let attributeValueLengthLimit = opts.limits.attributeValueLengthLimit;
+	if (attributeValueLengthLimit <= 0) {
+		diag.warn(`Invalid attributeValueLengthLimit: must be positive, got ${attributeValueLengthLimit} (ignoring)`);
+		attributeValueLengthLimit = Infinity;
+	}
+	opts.attributes[opts.key] = copyAndTruncAnyValue(opts.value, attributeValueLengthLimit);
+	if (isNewKey) return 3;
+	return 4;
+}
+/**
+* Clean a given set of attributes.
+* - `undefined` values, at the top-level and properties of nested objects,
+*   are silently dropped
+* - invalid attribute value types are removed, with a warning
+* - attribute count and value length *limits* are applied
+*
+* The call signature is meant to make it ergonomic for creating SDK things
+* that take `attributes` and `droppedAttributesCount` arguments, e.g.:
+*    this.links({
+*      context: opts.context,
+*      ...cleanAttributes(opts.attributes, attributeLimits)
+*    });
+*
+* If the given `inAttributes` is undefined, then the properties in the
+* return value will be undefined.
+*/
+function cleanAttributes(inAttributes, limits) {
+	return cleanAttributesInternal(inAttributes, limits, isAnyValue);
+}
+/**
+* A version of `cleanAttributes` that limits allowed attribute value types to
+* "simple" types (`SimpleAttributeValue`).
+*/
+function cleanSimpleAttributes(inAttributes, limits) {
+	return cleanAttributesInternal(inAttributes, limits, isSimpleAttributeValue);
+}
+function cleanAttributesInternal(inAttributes, limits, isValidValue) {
+	if (typeof inAttributes !== "object" || inAttributes == null) return {};
+	const attributes = {};
+	let droppedAttributesCount = 0;
+	let attributeValueLengthLimit = limits.attributeValueLengthLimit;
+	if (attributeValueLengthLimit <= 0) {
+		diag.warn(`Invalid attributeValueLengthLimit: must be positive, got ${attributeValueLengthLimit} (ignoring)`);
+		attributeValueLengthLimit = Infinity;
+	}
+	let count = 0;
+	for (const [key, val] of Object.entries(inAttributes)) {
+		if (val === void 0) continue;
+		if (count >= limits.attributeCountLimit) {
+			droppedAttributesCount++;
+			continue;
+		}
+		if (key.length === 0) {
+			diag.warn(`Invalid attribute key: ${key}`);
+			droppedAttributesCount++;
+			continue;
+		}
+		if (!isValidValue(val)) {
+			diag.warn(`Invalid attribute value set for key: ${key}`);
+			droppedAttributesCount++;
+			continue;
+		}
+		attributes[key] = copyAndTruncAnyValue(val, attributeValueLengthLimit);
+		count++;
+	}
+	return {
+		attributes,
+		droppedAttributesCount
+	};
+}
+/**
+* Returns true iff the given value is a supported AnyValue per
+* https://opentelemetry.io/docs/specs/otel/common/#anyvalue
+*
+* - Primitives/scalars: string, boolean, number
+*   (Note that this *excludes* BigInt and Symbol)
+* - Byte arrays (Uint8Array, Buffer)
+* - Arrays of AnyValue (heterogeneous arrays allowed)
+* - Maps from string to AnyValue (nested objects)
+* - Empty values (null)
+*
+* Notes:
+* - `undefined` is *not* considered an AnyValue.
+*
+* @param val
+* @returns true if the value is a valid AnyValue, false otherwise
+*/
+function isAnyValue(val) {
+	return isAnyValueInternal(val, /* @__PURE__ */ new WeakSet());
+}
+function isAnyValueInternal(val, visited) {
+	switch (typeof val) {
+		case "undefined":
+		case "bigint":
+		case "symbol":
+		case "function": return false;
+		case "string":
+		case "number":
+		case "boolean": return true;
+		case "object": break;
+		default: return false;
+	}
+	if (val === null) return true;
+	if (val instanceof Uint8Array) return true;
+	if (visited.has(val)) return false;
+	visited.add(val);
+	if (Array.isArray(val)) {
+		for (const item of val) if (item !== void 0 && !isAnyValueInternal(item, visited)) return false;
+		return true;
+	}
+	const obj = val;
+	if (obj.constructor !== Object && obj.constructor !== void 0) return false;
+	for (const k of Object.keys(obj)) {
+		const v = obj[k];
+		if (v !== void 0 && !isAnyValueInternal(v, visited)) return false;
+	}
+	return true;
+}
+/**
+* Attribute value length limiting/truncation per:
+* https://opentelemetry.io/docs/specs/otel/common/#attribute-limits
+*
+* For arrays and objects, this also returns a deep copy to avoid mutating data
+* passed in by calling code.
+*
+* @param {AnyValue} val - The attribute value. We are assuming this has
+*    already been guarded by `isAnyValue`. This filters out non-plain objects,
+*    like RegExp & Date, and circular references.
+*/
+function copyAndTruncAnyValue(val, limit) {
+	switch (typeof val) {
+		case "number":
+		case "boolean":
+		case "undefined":
+		case "bigint":
+		case "symbol":
+		case "function": return val;
+		case "string": if (val.length <= limit) return val;
+		else return val.substring(0, limit);
+		case "object": break;
+		default: return val;
+	}
+	if (val === null) return val;
+	if (val instanceof Uint8Array) {
+		if (val.length <= limit) return val;
+		else return val.slice(0, limit);
+	}
+	if (Array.isArray(val)) return val.map((elem) => copyAndTruncAnyValue(elem, limit));
+	const truncObj = {};
+	const obj = val;
+	for (const k of Object.keys(obj)) if (obj[k] !== void 0) truncObj[k] = copyAndTruncAnyValue(obj[k], limit);
+	return truncObj;
+}
+/**
+* Clean the given attributes to just those with "simple" attribute types.
+* This remains for backwards compatibility with 2.x.
+*
+* Changes to previous behavior:
+* - a default attribute count limit of 128 is applied
+* - nullish values (except in arrays) are removed
+*
+* @deprecated Use `cleanAttributes` or `cleanSimpleAttributes`.
+*/
+function sanitizeAttributes(inAttributes) {
+	const { attributes } = cleanSimpleAttributes(inAttributes, DEFAULT_ATTRIBUTE_LIMITS);
+	return attributes ?? {};
+}
+/**
+* Return true if the given attribute value is a "simple" attribute value type.
+*
+* Changes to previous behavior: nullish values now return *false*.
+*
+* @deprecated use `isAnyValue`, or `isSimpleAttributeValue`.
+*/
+const isAttributeValue = (/* unused pure expression or super */ null && (isSimpleAttributeValue));
+function isSimpleAttributeValue(val) {
+	if (Array.isArray(val)) return isHomogeneousAttributeValueArray(val);
+	return isValidPrimitiveAttributeValueType(typeof val);
+}
+function isHomogeneousAttributeValueArray(arr) {
+	let type;
+	for (const element of arr) {
+		if (element == null) continue;
+		const elementType = typeof element;
+		if (elementType === type) continue;
+		if (!type) {
+			if (isValidPrimitiveAttributeValueType(elementType)) {
+				type = elementType;
+				continue;
+			}
+			return false;
+		}
+		return false;
+	}
+	return true;
+}
+function isValidPrimitiveAttributeValueType(valType) {
+	switch (valType) {
+		case "number":
+		case "boolean":
+		case "string": return true;
+	}
+	return false;
+}
+//#endregion
+
+
+//# sourceMappingURL=attributes.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/version.mjs
+//#region src/version.ts
+const core_dist_version_VERSION = "3.0.0";
+//#endregion
+
+
+//# sourceMappingURL=version.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/semconv.mjs
+//#region src/semconv.ts
+/**
+* The name of the runtime of this process.
+*
+* @example OpenJDK Runtime Environment
+*
+* @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+*/
+const ATTR_PROCESS_RUNTIME_NAME = "process.runtime.name";
+//#endregion
+
+
+//# sourceMappingURL=semconv.mjs.map
+// EXTERNAL MODULE: ./node_modules/@opentelemetry/semantic-conventions/build/src/index.js
+var semantic_conventions_build_src = __nccwpck_require__(13695);
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/platform/node/sdk-info.mjs
+
+
+
+//#region src/platform/node/sdk-info.ts
+/** Constants describing the SDK in use */
+const SDK_INFO = {
+	[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_NAME]: "opentelemetry",
+	[ATTR_PROCESS_RUNTIME_NAME]: "node",
+	[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_LANGUAGE]: semantic_conventions_build_src.TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS,
+	[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_VERSION]: core_dist_version_VERSION
+};
+//#endregion
+
+
+//# sourceMappingURL=sdk-info.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/resources/dist/detectors/platform/node/default-service-name.mjs
+//#region src/detectors/platform/node/default-service-name.ts
+let serviceName;
+/**
+* Returns the default service name for OpenTelemetry resources:
+* "unknown_service:<process.argv0>", or "unknown_service" when the
+* process name is unavailable.
+*/
+function defaultServiceName() {
+	if (serviceName === void 0) try {
+		const argv0 = globalThis.process.argv0;
+		serviceName = argv0 ? `unknown_service:${argv0}` : "unknown_service";
+	} catch {
+		serviceName = "unknown_service";
+	}
+	return serviceName;
+}
+/** @internal For testing purposes only */
+function _clearDefaultServiceNameCache() {
+	serviceName = void 0;
+}
+//#endregion
+
+
+//# sourceMappingURL=default-service-name.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/resources/dist/ResourceImpl.mjs
+
+
+
+
+
+//#region src/ResourceImpl.ts
+var ResourceImpl = class ResourceImpl {
+	_rawAttributes;
+	_asyncAttributesPending = false;
+	_schemaUrl;
+	_memoizedAttributes;
+	static FromAttributeList(attributes, options) {
+		const res = new ResourceImpl({}, options);
+		res._rawAttributes = guardedRawAttributes(attributes);
+		res._asyncAttributesPending = attributes.filter(([_, val]) => isPromiseLike(val)).length > 0;
+		return res;
+	}
+	constructor(resource, options) {
+		const attributes = resource.attributes ?? {};
+		this._rawAttributes = Object.entries(attributes).map(([k, v]) => {
+			if (isPromiseLike(v)) this._asyncAttributesPending = true;
+			return [k, v];
+		});
+		this._rawAttributes = guardedRawAttributes(this._rawAttributes);
+		this._schemaUrl = validateSchemaUrl(options?.schemaUrl);
+	}
+	get asyncAttributesPending() {
+		return this._asyncAttributesPending;
+	}
+	async waitForAsyncAttributes() {
+		if (!this.asyncAttributesPending) return;
+		for (let i = 0; i < this._rawAttributes.length; i++) {
+			const [k, v] = this._rawAttributes[i];
+			this._rawAttributes[i] = [k, isPromiseLike(v) ? await v : v];
+		}
+		this._asyncAttributesPending = false;
+	}
+	get attributes() {
+		if (this.asyncAttributesPending) src.diag.error("Accessing resource attributes before async attributes settled");
+		if (this._memoizedAttributes) return this._memoizedAttributes;
+		const attrs = {};
+		for (const [k, v] of this._rawAttributes) {
+			if (isPromiseLike(v)) {
+				src.diag.debug(`Unsettled resource attribute ${k} skipped`);
+				continue;
+			}
+			if (Object.hasOwn(attrs, k)) {} else if (k.length === 0) src.diag.warn("dropping invalid resource attribute key: <empty string>");
+			else if (!isSimpleAttributeValue(v)) src.diag.warn(`dropping invalid resource attribute value for key "${k}"`);
+			else attrs[k] = v;
+		}
+		if (!this._asyncAttributesPending) this._memoizedAttributes = attrs;
+		return attrs;
+	}
+	getRawAttributes() {
+		return this._rawAttributes;
+	}
+	get schemaUrl() {
+		return this._schemaUrl;
+	}
+	merge(resource) {
+		if (resource == null) return this;
+		const mergedSchemaUrl = mergeSchemaUrl(this, resource);
+		const mergedOptions = mergedSchemaUrl ? { schemaUrl: mergedSchemaUrl } : void 0;
+		return ResourceImpl.FromAttributeList([...resource.getRawAttributes(), ...this.getRawAttributes()], mergedOptions);
+	}
+};
+/**
+* Create a `Resource` from the given attributes object.
+*
+* Only *simple* attributes are supported: string, bool, number, and homogeneous
+* arrays of these three scalar types. Complex attribute values will be
+* dropped with a warning. (See OTEP 4485.)
+*/
+function resourceFromAttributes(attributes, options) {
+	return ResourceImpl.FromAttributeList(Object.entries(attributes), options);
+}
+function resourceFromDetectedResource(detectedResource, options) {
+	return new ResourceImpl(detectedResource, options);
+}
+function emptyResource() {
+	return resourceFromAttributes({});
+}
+function defaultResource() {
+	return resourceFromAttributes({
+		[semantic_conventions_build_src.ATTR_SERVICE_NAME]: defaultServiceName(),
+		[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_LANGUAGE]: SDK_INFO[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_LANGUAGE],
+		[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_NAME]: SDK_INFO[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_NAME],
+		[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_VERSION]: SDK_INFO[semantic_conventions_build_src.ATTR_TELEMETRY_SDK_VERSION]
+	});
+}
+function guardedRawAttributes(attributes) {
+	return attributes.map(([k, v]) => {
+		if (isPromiseLike(v)) return [k, v.then((val) => val, (err) => {
+			src.diag.debug("promise rejection for resource attribute: %s - %s", k, err);
+		})];
+		return [k, v];
+	});
+}
+function validateSchemaUrl(schemaUrl) {
+	if (typeof schemaUrl === "string" || schemaUrl === void 0) return schemaUrl;
+	src.diag.warn("Schema URL must be string or undefined, got %s. Schema URL will be ignored.", schemaUrl);
+}
+function mergeSchemaUrl(old, updating) {
+	const oldSchemaUrl = old?.schemaUrl;
+	const updatingSchemaUrl = updating?.schemaUrl;
+	const isOldEmpty = oldSchemaUrl === void 0 || oldSchemaUrl === "";
+	const isUpdatingEmpty = updatingSchemaUrl === void 0 || updatingSchemaUrl === "";
+	if (isOldEmpty) return updatingSchemaUrl;
+	if (isUpdatingEmpty) return oldSchemaUrl;
+	if (oldSchemaUrl === updatingSchemaUrl) return oldSchemaUrl;
+	src.diag.warn("Schema URL merge conflict: old resource has \"%s\", updating resource has \"%s\". Resulting resource will have undefined Schema URL.", oldSchemaUrl, updatingSchemaUrl);
+}
+//#endregion
+
+
+//# sourceMappingURL=ResourceImpl.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/MeterProvider.mjs
+
+
+
+
+
+
+//#region src/MeterProvider.ts
+/**
+* This class implements the {@link MeterProvider} interface.
+*/
+var MeterProvider$1 = class {
+	_sharedState;
+	_shutdown = false;
+	constructor(options) {
+		this._sharedState = new MeterProviderSharedState(options?.resource ?? defaultResource());
+		if (options?.views != null && options.views.length > 0) for (const viewOption of options.views) this._sharedState.viewRegistry.addView(new View(viewOption));
+		if (options?.readers != null && options.readers.length > 0) for (const metricReader of options.readers) {
+			const collector = new MetricCollector(this._sharedState, metricReader);
+			metricReader.setMetricProducer(collector);
+			this._sharedState.metricCollectors.push(collector);
+			if (options.sdkMetricsEnabled && metricReader instanceof MetricReader) metricReader._setSelfObsMeterProvider(this);
+		}
+	}
+	/**
+	* Get a meter with the configuration of the MeterProvider.
+	*/
+	getMeter(name, version = "", options = {}) {
+		if (this._shutdown) {
+			src.diag.warn("A shutdown MeterProvider cannot provide a Meter");
+			return (0,src.createNoopMeter)();
+		}
+		if (typeof name !== "string" || name.length === 0) {
+			src.diag.warn("Invalid MeterProvider instrumentation scope name, using empty string");
+			name = "";
+		}
+		return this._sharedState.getMeterSharedState({
+			name,
+			version,
+			schemaUrl: options.schemaUrl
+		}).meter;
+	}
+	/**
+	* Shut down the MeterProvider and all registered
+	* MetricReaders.
+	*
+	* Returns a promise which is resolved when all flushes are complete.
+	*/
+	async shutdown(options) {
+		if (this._shutdown) {
+			src.diag.warn("shutdown may only be called once per MeterProvider");
+			return;
+		}
+		this._shutdown = true;
+		await Promise.all(this._sharedState.metricCollectors.map((collector) => {
+			return collector.shutdown(options);
+		}));
+	}
+	/**
+	* Notifies all registered MetricReaders to flush any buffered data.
+	*
+	* Returns a promise which is resolved when all flushes are complete.
+	*/
+	async forceFlush(options) {
+		if (this._shutdown) {
+			src.diag.warn("invalid attempt to force flush after MeterProvider shutdown");
+			return;
+		}
+		await Promise.all(this._sharedState.metricCollectors.map((collector) => {
+			return collector.forceFlush(options);
+		}));
+	}
+};
+//#endregion
+
+
+//# sourceMappingURL=MeterProvider.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/export/MetricDataSplitter.mjs
+//#region src/export/MetricDataSplitter.ts
+/**
+* Splits a ResourceMetrics object into smaller ResourceMetrics objects
+* such that no batch exceeds maxExportBatchSize data points.
+* @param resourceMetrics The metrics to split.
+* @param maxExportBatchSize The maximum number of data points per batch.
+* @internal
+*/
+function splitMetricData(resourceMetrics, maxExportBatchSize) {
+	if (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0) throw new Error("maxExportBatchSize must be a positive integer");
+	const batches = [];
+	let currentBatchPoints = 0;
+	let currentScopeMetrics = [];
+	function flush() {
+		if (currentScopeMetrics.length > 0) {
+			batches.push({
+				resource: resourceMetrics.resource,
+				scopeMetrics: currentScopeMetrics
+			});
+			currentScopeMetrics = [];
+			currentBatchPoints = 0;
+		}
+	}
+	for (const scopeMetric of resourceMetrics.scopeMetrics) {
+		let scopeMetricCopy = null;
+		for (const metric of scopeMetric.metrics) {
+			const dataPoints = metric.dataPoints;
+			if (dataPoints.length === 0) {
+				if (!scopeMetricCopy) {
+					scopeMetricCopy = {
+						scope: scopeMetric.scope,
+						metrics: []
+					};
+					currentScopeMetrics.push(scopeMetricCopy);
+				}
+				scopeMetricCopy.metrics.push(metric);
+				continue;
+			}
+			let offset = 0;
+			while (offset < dataPoints.length) {
+				const spaceLeft = maxExportBatchSize - currentBatchPoints;
+				const take = Math.min(spaceLeft, dataPoints.length - offset);
+				if (!scopeMetricCopy) {
+					scopeMetricCopy = {
+						scope: scopeMetric.scope,
+						metrics: []
+					};
+					currentScopeMetrics.push(scopeMetricCopy);
+				}
+				const metricCopy = {
+					...metric,
+					dataPoints: dataPoints.slice(offset, offset + take)
+				};
+				scopeMetricCopy.metrics.push(metricCopy);
+				offset += take;
+				currentBatchPoints += take;
+				if (currentBatchPoints === maxExportBatchSize) {
+					flush();
+					scopeMetricCopy = null;
+				}
+			}
+		}
+	}
+	flush();
+	return batches;
+}
+//#endregion
+
+
+//# sourceMappingURL=MetricDataSplitter.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/common/logging-error-handler.mjs
+
+//#region src/common/logging-error-handler.ts
+/**
+* Returns a function that logs an error using the provided logger, or a
+* console logger if one was not provided.
+*/
+function loggingErrorHandler() {
+	return (ex) => {
+		src.diag.error(stringifyException(ex));
+	};
+}
+/**
+* Converts an exception into a string representation
+* @param {Exception} ex
+*/
+function stringifyException(ex) {
+	if (typeof ex === "string") return ex;
+	else return JSON.stringify(flattenException(ex));
+}
+/**
+* Flattens an exception into key-value pairs by traversing the prototype chain
+* and coercing values to strings. Duplicate properties will not be overwritten;
+* the first insert wins.
+*/
+function flattenException(ex) {
+	const result = {};
+	let current = ex;
+	while (current !== null) {
+		Object.getOwnPropertyNames(current).forEach((propertyName) => {
+			if (result[propertyName]) return;
+			const value = current[propertyName];
+			if (value) result[propertyName] = String(value);
+		});
+		current = Object.getPrototypeOf(current);
+	}
+	return result;
+}
+//#endregion
+
+
+//# sourceMappingURL=logging-error-handler.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/common/global-error-handler.mjs
+
+//#region src/common/global-error-handler.ts
+/** The global error handler delegate */
+let delegateHandler = loggingErrorHandler();
+/**
+* Set the global error handler
+* @param {ErrorHandler} handler
+*/
+function setGlobalErrorHandler(handler) {
+	delegateHandler = handler;
+}
+/**
+* Return the global error handler
+* @param {Exception} ex
+*/
+function globalErrorHandler(ex) {
+	try {
+		delegateHandler(ex);
+	} catch {}
+}
+//#endregion
+
+
+//# sourceMappingURL=global-error-handler.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/trace/suppress-tracing.mjs
+
+//#region src/trace/suppress-tracing.ts
+const SUPPRESS_TRACING_KEY = (0,src.createContextKey)("OpenTelemetry SDK Context Key SUPPRESS_TRACING");
+function suppressTracing(context) {
+	return context.setValue(SUPPRESS_TRACING_KEY, true);
+}
+function unsuppressTracing(context) {
+	return context.deleteValue(SUPPRESS_TRACING_KEY);
+}
+function isTracingSuppressed(context) {
+	return context.getValue(SUPPRESS_TRACING_KEY) === true;
+}
+//#endregion
+
+
+//# sourceMappingURL=suppress-tracing.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/internal/exporter.mjs
+
+
+//#region src/internal/exporter.ts
+/**
+* @internal
+* Shared functionality used by Exporters while exporting data, including suppression of Traces.
+*/
+function _export(exporter, arg) {
+	return new Promise((resolve) => {
+		src.context.with(suppressTracing(src.context.active()), () => {
+			exporter.export(arg, resolve);
+		});
+	});
+}
+//#endregion
+
+
+//# sourceMappingURL=exporter.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/index.mjs
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+//#region src/index.ts
+const internal = { _export: _export };
+//#endregion
+
+
+//# sourceMappingURL=index.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/node_modules/@opentelemetry/core/dist/ExportResult.mjs
+//#region src/ExportResult.ts
+let ExportResultCode = /* @__PURE__ */ function(ExportResultCode) {
+	ExportResultCode[ExportResultCode["SUCCESS"] = 0] = "SUCCESS";
+	ExportResultCode[ExportResultCode["FAILED"] = 1] = "FAILED";
+	return ExportResultCode;
+}({});
+//#endregion
+
+
+//# sourceMappingURL=ExportResult.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/sdk-metrics/dist/export/PeriodicExportingMetricReader.mjs
+
+
+
+
+
+
+
+//#region src/export/PeriodicExportingMetricReader.ts
+/**
+* {@link MetricReader} which collects metrics based on a user-configurable time interval, and passes the metrics to
+* the configured {@link PushMetricExporter}
+*/
+var PeriodicExportingMetricReader = class extends MetricReader {
+	_interval;
+	_exporter;
+	_exportInterval;
+	_exportTimeout;
+	_maxExportBatchSize;
+	_ongoingExportPromise = null;
+	constructor(options) {
+		const { exporter, exportIntervalMillis = 6e4, metricProducers, cardinalityLimits, maxExportBatchSize } = options;
+		let { exportTimeoutMillis = 3e4 } = options;
+		super({
+			aggregationSelector: exporter.selectAggregation?.bind(exporter),
+			aggregationTemporalitySelector: exporter.selectAggregationTemporality?.bind(exporter),
+			otelComponentType: OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER,
+			metricProducers,
+			cardinalitySelector: (instrumentType) => {
+				const limits = {
+					default: 2e3,
+					...cardinalityLimits
+				};
+				switch (instrumentType) {
+					case "COUNTER": return limits.counter ?? limits.default;
+					case "GAUGE": return limits.gauge ?? limits.default;
+					case "HISTOGRAM": return limits.histogram ?? limits.default;
+					case "OBSERVABLE_COUNTER": return limits.observableCounter ?? limits.default;
+					case "OBSERVABLE_UP_DOWN_COUNTER": return limits.observableUpDownCounter ?? limits.default;
+					case "OBSERVABLE_GAUGE": return limits.observableGauge ?? limits.default;
+					case "UP_DOWN_COUNTER": return limits.upDownCounter ?? limits.default;
+					default: return limits.default;
+				}
+			}
+		});
+		if (exportIntervalMillis <= 0) throw Error("exportIntervalMillis must be greater than 0");
+		if (exportTimeoutMillis <= 0) throw Error("exportTimeoutMillis must be greater than 0");
+		if (maxExportBatchSize !== void 0 && (!Number.isInteger(maxExportBatchSize) || maxExportBatchSize <= 0)) throw Error("maxExportBatchSize must be a positive integer");
+		if (exportIntervalMillis < exportTimeoutMillis) {
+			if ("exportIntervalMillis" in options && "exportTimeoutMillis" in options) throw Error("exportIntervalMillis must be greater than or equal to exportTimeoutMillis");
+			else {
+				src.diag.info(`Timeout of ${exportTimeoutMillis} exceeds the interval of ${exportIntervalMillis}. Clamping timeout to interval duration.`);
+				exportTimeoutMillis = exportIntervalMillis;
+			}
+		}
+		this._exportInterval = exportIntervalMillis;
+		this._exportTimeout = exportTimeoutMillis;
+		this._exporter = exporter;
+		this._maxExportBatchSize = maxExportBatchSize;
+	}
+	async _runOnce() {
+		try {
+			await this._doRun();
+		} catch (err) {
+			globalErrorHandler(err);
+		}
+	}
+	async _doRun() {
+		if (this._ongoingExportPromise) {
+			src.diag.debug("PeriodicExportingMetricReader: export already in progress, skipping");
+			return;
+		}
+		const currentRun = async () => {
+			const { resourceMetrics, errors } = await this.collect({ timeoutMillis: this._exportTimeout });
+			if (errors.length > 0) src.diag.error("PeriodicExportingMetricReader: metrics collection errors", ...errors);
+			if (resourceMetrics.resource.asyncAttributesPending) try {
+				await resourceMetrics.resource.waitForAsyncAttributes?.();
+			} catch (e) {
+				src.diag.debug("Error while resolving async portion of resource: ", e);
+				globalErrorHandler(e);
+			}
+			if (resourceMetrics.scopeMetrics.length === 0) return;
+			const batches = this._maxExportBatchSize ? splitMetricData(resourceMetrics, this._maxExportBatchSize) : [resourceMetrics];
+			let anyErr = null;
+			for (const batch of batches) try {
+				const result = await callWithTimeout(internal._export(this._exporter, batch), this._exportTimeout);
+				if (result.code !== ExportResultCode.SUCCESS) anyErr = /* @__PURE__ */ new Error(`PeriodicExportingMetricReader: metrics export failed (error ${result.error})`);
+			} catch (e) {
+				if (e instanceof TimeoutError) {
+					src.diag.error(`PeriodicExportingMetricReader: metrics export timed out after ${this._exportTimeout}ms`);
+					break;
+				} else {
+					src.diag.error("PeriodicExportingMetricReader: metrics export threw error", e);
+					anyErr = e instanceof Error ? e : new Error(String(e));
+				}
+			}
+			if (anyErr) throw anyErr;
+		};
+		this._ongoingExportPromise = currentRun();
+		try {
+			await this._ongoingExportPromise;
+		} finally {
+			this._ongoingExportPromise = null;
+		}
+	}
+	onInitialized() {
+		this._interval = setInterval(() => {
+			this._runOnce();
+		}, this._exportInterval);
+		unrefTimer(this._interval);
+	}
+	async onForceFlush() {
+		await this._awaitOngoingExport();
+		if (this._ongoingExportPromise) await this._awaitOngoingExport();
+		else await this._runOnce();
+		await this._exporter.forceFlush();
+	}
+	/**
+	* Helper function to wait for an ongoing export to complete.
+	* Errors are swallowed and handled by the original _runOnce().
+	*/
+	async _awaitOngoingExport() {
+		if (this._ongoingExportPromise) {
+			src.diag.debug("PeriodicExportingMetricReader: export already in progress, awaiting ongoing export");
+			try {
+				await this._ongoingExportPromise;
+			} catch {}
+		}
+	}
+	async onShutdown() {
+		if (this._interval) clearInterval(this._interval);
+		await this.onForceFlush();
+		await this._exporter.shutdown();
+	}
+};
+function unrefTimer(timer) {
+	const handle = timer;
+	if (typeof handle !== "number") handle.unref?.();
+}
+//#endregion
+
+
+//# sourceMappingURL=PeriodicExportingMetricReader.mjs.map
 // EXTERNAL MODULE: ./node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
 var index_shim = __nccwpck_require__(19644);
 // EXTERNAL MODULE: ./node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/index.js
@@ -85654,9 +94458,9 @@ const initialize = (meterExporter, spanExporter) => {
 };
 const initializeMeter = (exporter) => {
     if (src_settings.FeatureFlagMetrics) {
-        meterProvider = new sdk_metrics_build_src.MeterProvider({
+        meterProvider = new MeterProvider$1({
             readers: [
-                new sdk_metrics_build_src.PeriodicExportingMetricReader({
+                new PeriodicExportingMetricReader({
                     exporter: exporter ?? new exporter_metrics_otlp_proto_build_src/* OTLPMetricExporter */.r(),
                     // Exporter has not implemented the manual flush method yet.
                     // High interval prevents from generating duplicate metrics.
@@ -85667,7 +94471,7 @@ const initializeMeter = (exporter) => {
         });
     }
     else {
-        meterProvider = new sdk_metrics_build_src.MeterProvider();
+        meterProvider = new MeterProvider$1();
     }
     const result = src.metrics.setGlobalMeterProvider(meterProvider);
     if (!result) {
