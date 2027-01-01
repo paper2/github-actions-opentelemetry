@@ -35452,1053 +35452,6 @@ exports.ProtobufTraceSerializer = {
 
 /***/ }),
 
-/***/ 96785:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.defaultResource = exports.emptyResource = exports.resourceFromDetectedResource = exports.resourceFromAttributes = void 0;
-const api_1 = __nccwpck_require__(63914);
-const core_1 = __nccwpck_require__(24637);
-const semantic_conventions_1 = __nccwpck_require__(13695);
-const default_service_name_1 = __nccwpck_require__(37062);
-const utils_1 = __nccwpck_require__(39322);
-class ResourceImpl {
-    _rawAttributes;
-    _asyncAttributesPending = false;
-    _schemaUrl;
-    _memoizedAttributes;
-    static FromAttributeList(attributes, options) {
-        const res = new ResourceImpl({}, options);
-        res._rawAttributes = guardedRawAttributes(attributes);
-        res._asyncAttributesPending =
-            attributes.filter(([_, val]) => (0, utils_1.isPromiseLike)(val)).length > 0;
-        return res;
-    }
-    constructor(
-    /**
-     * A dictionary of attributes with string keys and values that provide
-     * information about the entity as numbers, strings or booleans
-     * TODO: Consider to add check/validation on attributes.
-     */
-    resource, options) {
-        const attributes = resource.attributes ?? {};
-        this._rawAttributes = Object.entries(attributes).map(([k, v]) => {
-            if ((0, utils_1.isPromiseLike)(v)) {
-                // side-effect
-                this._asyncAttributesPending = true;
-            }
-            return [k, v];
-        });
-        this._rawAttributes = guardedRawAttributes(this._rawAttributes);
-        this._schemaUrl = validateSchemaUrl(options?.schemaUrl);
-    }
-    get asyncAttributesPending() {
-        return this._asyncAttributesPending;
-    }
-    async waitForAsyncAttributes() {
-        if (!this.asyncAttributesPending) {
-            return;
-        }
-        for (let i = 0; i < this._rawAttributes.length; i++) {
-            const [k, v] = this._rawAttributes[i];
-            this._rawAttributes[i] = [k, (0, utils_1.isPromiseLike)(v) ? await v : v];
-        }
-        this._asyncAttributesPending = false;
-    }
-    get attributes() {
-        if (this.asyncAttributesPending) {
-            api_1.diag.error('Accessing resource attributes before async attributes settled');
-        }
-        if (this._memoizedAttributes) {
-            return this._memoizedAttributes;
-        }
-        const attrs = {};
-        for (const [k, v] of this._rawAttributes) {
-            if ((0, utils_1.isPromiseLike)(v)) {
-                api_1.diag.debug(`Unsettled resource attribute ${k} skipped`);
-                continue;
-            }
-            if (v != null) {
-                attrs[k] ??= v;
-            }
-        }
-        // only memoize output if all attributes are settled
-        if (!this._asyncAttributesPending) {
-            this._memoizedAttributes = attrs;
-        }
-        return attrs;
-    }
-    getRawAttributes() {
-        return this._rawAttributes;
-    }
-    get schemaUrl() {
-        return this._schemaUrl;
-    }
-    merge(resource) {
-        if (resource == null)
-            return this;
-        // Order is important
-        // Spec states incoming attributes override existing attributes
-        const mergedSchemaUrl = mergeSchemaUrl(this, resource);
-        const mergedOptions = mergedSchemaUrl
-            ? { schemaUrl: mergedSchemaUrl }
-            : undefined;
-        return ResourceImpl.FromAttributeList([...resource.getRawAttributes(), ...this.getRawAttributes()], mergedOptions);
-    }
-}
-function resourceFromAttributes(attributes, options) {
-    return ResourceImpl.FromAttributeList(Object.entries(attributes), options);
-}
-exports.resourceFromAttributes = resourceFromAttributes;
-function resourceFromDetectedResource(detectedResource, options) {
-    return new ResourceImpl(detectedResource, options);
-}
-exports.resourceFromDetectedResource = resourceFromDetectedResource;
-function emptyResource() {
-    return resourceFromAttributes({});
-}
-exports.emptyResource = emptyResource;
-function defaultResource() {
-    return resourceFromAttributes({
-        [semantic_conventions_1.ATTR_SERVICE_NAME]: (0, default_service_name_1.defaultServiceName)(),
-        [semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE],
-        [semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME],
-        [semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION],
-    });
-}
-exports.defaultResource = defaultResource;
-function guardedRawAttributes(attributes) {
-    return attributes.map(([k, v]) => {
-        if ((0, utils_1.isPromiseLike)(v)) {
-            return [
-                k,
-                v.catch(err => {
-                    api_1.diag.debug('promise rejection for resource attribute: %s - %s', k, err);
-                    return undefined;
-                }),
-            ];
-        }
-        return [k, v];
-    });
-}
-function validateSchemaUrl(schemaUrl) {
-    if (typeof schemaUrl === 'string' || schemaUrl === undefined) {
-        return schemaUrl;
-    }
-    api_1.diag.warn('Schema URL must be string or undefined, got %s. Schema URL will be ignored.', schemaUrl);
-    return undefined;
-}
-function mergeSchemaUrl(old, updating) {
-    const oldSchemaUrl = old?.schemaUrl;
-    const updatingSchemaUrl = updating?.schemaUrl;
-    const isOldEmpty = oldSchemaUrl === undefined || oldSchemaUrl === '';
-    const isUpdatingEmpty = updatingSchemaUrl === undefined || updatingSchemaUrl === '';
-    if (isOldEmpty) {
-        return updatingSchemaUrl;
-    }
-    if (isUpdatingEmpty) {
-        return oldSchemaUrl;
-    }
-    if (oldSchemaUrl === updatingSchemaUrl) {
-        return oldSchemaUrl;
-    }
-    api_1.diag.warn('Schema URL merge conflict: old resource has "%s", updating resource has "%s". Resulting resource will have undefined Schema URL.', oldSchemaUrl, updatingSchemaUrl);
-    return undefined;
-}
-//# sourceMappingURL=ResourceImpl.js.map
-
-/***/ }),
-
-/***/ 37062:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports._clearDefaultServiceNameCache = exports.defaultServiceName = void 0;
-let serviceName;
-/**
- * Returns the default service name for OpenTelemetry resources.
- * In Node.js environments, returns "unknown_service:<process.argv0>".
- * In browser/edge environments, returns "unknown_service".
- */
-function defaultServiceName() {
-    if (serviceName === undefined) {
-        try {
-            const argv0 = globalThis.process.argv0;
-            serviceName = argv0 ? `unknown_service:${argv0}` : 'unknown_service';
-        }
-        catch {
-            serviceName = 'unknown_service';
-        }
-    }
-    return serviceName;
-}
-exports.defaultServiceName = defaultServiceName;
-/** @internal For testing purposes only */
-function _clearDefaultServiceNameCache() {
-    serviceName = undefined;
-}
-exports._clearDefaultServiceNameCache = _clearDefaultServiceNameCache;
-//# sourceMappingURL=default-service-name.js.map
-
-/***/ }),
-
-/***/ 43504:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.detectResources = void 0;
-const api_1 = __nccwpck_require__(63914);
-const ResourceImpl_1 = __nccwpck_require__(96785);
-/**
- * Runs all resource detectors and returns the results merged into a single Resource.
- *
- * @param config Configuration for resource detection
- */
-const detectResources = (config = {}) => {
-    const resources = (config.detectors || []).map(d => {
-        try {
-            const resource = (0, ResourceImpl_1.resourceFromDetectedResource)(d.detect(config));
-            api_1.diag.debug(`${d.constructor.name} found resource.`, resource);
-            return resource;
-        }
-        catch (e) {
-            api_1.diag.debug(`${d.constructor.name} failed: ${e.message}`);
-            return (0, ResourceImpl_1.emptyResource)();
-        }
-    });
-    return resources.reduce((acc, resource) => acc.merge(resource), (0, ResourceImpl_1.emptyResource)());
-};
-exports.detectResources = detectResources;
-//# sourceMappingURL=detect-resources.js.map
-
-/***/ }),
-
-/***/ 60930:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.envDetector = void 0;
-const api_1 = __nccwpck_require__(63914);
-const semantic_conventions_1 = __nccwpck_require__(13695);
-const core_1 = __nccwpck_require__(24637);
-/**
- * EnvDetector can be used to detect the presence of and create a Resource
- * from the OTEL_RESOURCE_ATTRIBUTES environment variable.
- */
-class EnvDetector {
-    // Type, attribute keys, and attribute values should not exceed 256 characters.
-    _MAX_LENGTH = 255;
-    // OTEL_RESOURCE_ATTRIBUTES is a comma-separated list of attributes.
-    _COMMA_SEPARATOR = ',';
-    // OTEL_RESOURCE_ATTRIBUTES contains key value pair separated by '='.
-    _LABEL_KEY_VALUE_SPLITTER = '=';
-    /**
-     * Returns a {@link Resource} populated with attributes from the
-     * OTEL_RESOURCE_ATTRIBUTES environment variable. Note this is an async
-     * function to conform to the Detector interface.
-     *
-     * @param config The resource detection config
-     */
-    detect(_config) {
-        const attributes = {};
-        const rawAttributes = (0, core_1.getStringFromEnv)('OTEL_RESOURCE_ATTRIBUTES');
-        const serviceName = (0, core_1.getStringFromEnv)('OTEL_SERVICE_NAME');
-        if (rawAttributes) {
-            try {
-                const parsedAttributes = this._parseResourceAttributes(rawAttributes);
-                Object.assign(attributes, parsedAttributes);
-            }
-            catch (e) {
-                api_1.diag.debug(`EnvDetector failed: ${e instanceof Error ? e.message : e}`);
-            }
-        }
-        if (serviceName) {
-            attributes[semantic_conventions_1.ATTR_SERVICE_NAME] = serviceName;
-        }
-        return { attributes };
-    }
-    /**
-     * Creates an attribute map from the OTEL_RESOURCE_ATTRIBUTES environment
-     * variable.
-     *
-     * OTEL_RESOURCE_ATTRIBUTES: A comma-separated list of attributes in the
-     * format "key1=value1,key2=value2". The ',' and '=' characters in keys
-     * and values MUST be percent-encoded. Other characters MAY be percent-encoded.
-     *
-     * Per the spec, on any error (e.g., decoding failure), the entire environment
-     * variable value is discarded.
-     *
-     * @param rawEnvAttributes The resource attributes as a comma-separated list
-     * of key/value pairs.
-     * @returns The parsed resource attributes.
-     * @throws Error if parsing fails (caller handles by discarding all attributes)
-     */
-    _parseResourceAttributes(rawEnvAttributes) {
-        if (!rawEnvAttributes)
-            return {};
-        const attributes = {};
-        const rawAttributes = rawEnvAttributes
-            .split(this._COMMA_SEPARATOR)
-            .filter(attr => attr.trim() !== ''); // Filter out empty entries
-        for (const rawAttribute of rawAttributes) {
-            const keyValuePair = rawAttribute.split(this._LABEL_KEY_VALUE_SPLITTER);
-            // Per spec: ',' and '=' MUST be percent-encoded in keys and values.
-            // If we get != 2 parts, there's an unencoded '=' which is an error.
-            if (keyValuePair.length !== 2) {
-                throw new Error(`Invalid format for OTEL_RESOURCE_ATTRIBUTES: "${rawAttribute}". ` +
-                    "Expected format: key=value. The ',' and '=' characters must be percent-encoded in keys and values.");
-            }
-            const [rawKey, rawValue] = keyValuePair;
-            const key = rawKey.trim();
-            const value = rawValue.trim();
-            if (key.length === 0) {
-                throw new Error(`Invalid OTEL_RESOURCE_ATTRIBUTES: empty attribute key in "${rawAttribute}".`);
-            }
-            let decodedKey;
-            let decodedValue;
-            try {
-                decodedKey = decodeURIComponent(key);
-                decodedValue = decodeURIComponent(value);
-            }
-            catch (e) {
-                throw new Error(`Failed to percent-decode OTEL_RESOURCE_ATTRIBUTES entry "${rawAttribute}": ${e instanceof Error ? e.message : e}`, { cause: e });
-            }
-            if (decodedKey.length > this._MAX_LENGTH) {
-                throw new Error(`Attribute key exceeds the maximum length of ${this._MAX_LENGTH} characters: "${decodedKey}".`);
-            }
-            if (decodedValue.length > this._MAX_LENGTH) {
-                throw new Error(`Attribute value exceeds the maximum length of ${this._MAX_LENGTH} characters for key "${decodedKey}".`);
-            }
-            attributes[decodedKey] = decodedValue;
-        }
-        return attributes;
-    }
-}
-exports.envDetector = new EnvDetector();
-//# sourceMappingURL=EnvDetector.js.map
-
-/***/ }),
-
-/***/ 8333:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.noopDetector = exports.NoopDetector = void 0;
-class NoopDetector {
-    detect() {
-        return {
-            attributes: {},
-        };
-    }
-}
-exports.NoopDetector = NoopDetector;
-exports.noopDetector = new NoopDetector();
-//# sourceMappingURL=NoopDetector.js.map
-
-/***/ }),
-
-/***/ 68463:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.noopDetector = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = void 0;
-var EnvDetector_1 = __nccwpck_require__(60930);
-Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return EnvDetector_1.envDetector; } }));
-var platform_1 = __nccwpck_require__(27875);
-Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return platform_1.hostDetector; } }));
-Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return platform_1.osDetector; } }));
-Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return platform_1.processDetector; } }));
-Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return platform_1.serviceInstanceIdDetector; } }));
-var NoopDetector_1 = __nccwpck_require__(8333);
-Object.defineProperty(exports, "noopDetector", ({ enumerable: true, get: function () { return NoopDetector_1.noopDetector; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 27875:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-var node_1 = __nccwpck_require__(66700);
-Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return node_1.hostDetector; } }));
-Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return node_1.osDetector; } }));
-Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return node_1.processDetector; } }));
-Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return node_1.serviceInstanceIdDetector; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 62018:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.hostDetector = void 0;
-const semconv_1 = __nccwpck_require__(92946);
-const os_1 = __nccwpck_require__(70857);
-const getMachineId_1 = __nccwpck_require__(47634);
-const utils_1 = __nccwpck_require__(36517);
-/**
- * HostDetector detects the resources related to the host current process is
- * running on. Currently only non-cloud-based attributes are included.
- */
-class HostDetector {
-    detect(_config) {
-        const attributes = {
-            [semconv_1.ATTR_HOST_NAME]: (0, os_1.hostname)(),
-            [semconv_1.ATTR_HOST_ARCH]: (0, utils_1.normalizeArch)((0, os_1.arch)()),
-            [semconv_1.ATTR_HOST_ID]: (0, getMachineId_1.getMachineId)(),
-        };
-        return { attributes };
-    }
-}
-exports.hostDetector = new HostDetector();
-//# sourceMappingURL=HostDetector.js.map
-
-/***/ }),
-
-/***/ 80954:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.osDetector = void 0;
-const semconv_1 = __nccwpck_require__(92946);
-const os_1 = __nccwpck_require__(70857);
-const utils_1 = __nccwpck_require__(36517);
-/**
- * OSDetector detects the resources related to the operating system (OS) on
- * which the process represented by this resource is running.
- */
-class OSDetector {
-    detect(_config) {
-        const attributes = {
-            [semconv_1.ATTR_OS_TYPE]: (0, utils_1.normalizeType)((0, os_1.platform)()),
-            [semconv_1.ATTR_OS_VERSION]: (0, os_1.release)(),
-        };
-        return { attributes };
-    }
-}
-exports.osDetector = new OSDetector();
-//# sourceMappingURL=OSDetector.js.map
-
-/***/ }),
-
-/***/ 77535:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.processDetector = void 0;
-const api_1 = __nccwpck_require__(63914);
-const semconv_1 = __nccwpck_require__(92946);
-const os = __nccwpck_require__(70857);
-/**
- * ProcessDetector will be used to detect the resources related current process running
- * and being instrumented from the NodeJS Process module.
- */
-class ProcessDetector {
-    detect(_config) {
-        const attributes = {
-            [semconv_1.ATTR_PROCESS_PID]: process.pid,
-            [semconv_1.ATTR_PROCESS_EXECUTABLE_NAME]: process.title,
-            [semconv_1.ATTR_PROCESS_EXECUTABLE_PATH]: process.execPath,
-            [semconv_1.ATTR_PROCESS_COMMAND_ARGS]: [
-                process.argv[0],
-                ...process.execArgv,
-                ...process.argv.slice(1),
-            ],
-            [semconv_1.ATTR_PROCESS_RUNTIME_VERSION]: process.versions.node,
-            [semconv_1.ATTR_PROCESS_RUNTIME_NAME]: 'nodejs',
-            [semconv_1.ATTR_PROCESS_RUNTIME_DESCRIPTION]: 'Node.js',
-        };
-        if (process.argv.length > 1) {
-            attributes[semconv_1.ATTR_PROCESS_COMMAND] = process.argv[1];
-        }
-        try {
-            const userInfo = os.userInfo();
-            attributes[semconv_1.ATTR_PROCESS_OWNER] = userInfo.username;
-        }
-        catch (e) {
-            api_1.diag.debug(`error obtaining process owner: ${e}`);
-        }
-        return { attributes };
-    }
-}
-exports.processDetector = new ProcessDetector();
-//# sourceMappingURL=ProcessDetector.js.map
-
-/***/ }),
-
-/***/ 38599:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.serviceInstanceIdDetector = void 0;
-const semconv_1 = __nccwpck_require__(92946);
-const crypto_1 = __nccwpck_require__(76982);
-/**
- * ServiceInstanceIdDetector detects the resources related to the service instance ID.
- */
-class ServiceInstanceIdDetector {
-    // Multiple calls to ServiceInstanceIdDetector return the same ID.
-    _serviceInstanceId;
-    detect(_config) {
-        if (!this._serviceInstanceId) {
-            this._serviceInstanceId = (0, crypto_1.randomUUID)();
-        }
-        return {
-            attributes: {
-                [semconv_1.ATTR_SERVICE_INSTANCE_ID]: this._serviceInstanceId,
-            },
-        };
-    }
-}
-/**
- * @experimental
- */
-exports.serviceInstanceIdDetector = new ServiceInstanceIdDetector();
-//# sourceMappingURL=ServiceInstanceIdDetector.js.map
-
-/***/ }),
-
-/***/ 66700:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
-var HostDetector_1 = __nccwpck_require__(62018);
-Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return HostDetector_1.hostDetector; } }));
-var OSDetector_1 = __nccwpck_require__(80954);
-Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return OSDetector_1.osDetector; } }));
-var ProcessDetector_1 = __nccwpck_require__(77535);
-Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return ProcessDetector_1.processDetector; } }));
-var ServiceInstanceIdDetector_1 = __nccwpck_require__(38599);
-Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return ServiceInstanceIdDetector_1.serviceInstanceIdDetector; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 47634:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.getMachineId = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-const process = __nccwpck_require__(932);
-let getMachineIdImpl;
-async function getMachineId() {
-    if (!getMachineIdImpl) {
-        switch (process.platform) {
-            case 'darwin':
-                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 272).then(__nccwpck_require__.bind(__nccwpck_require__, 37272)))
-                    .getMachineId;
-                break;
-            case 'linux':
-                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 421).then(__nccwpck_require__.bind(__nccwpck_require__, 10421)))
-                    .getMachineId;
-                break;
-            case 'freebsd':
-                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 878).then(__nccwpck_require__.bind(__nccwpck_require__, 30878))).getMachineId;
-                break;
-            case 'win32':
-                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 13).then(__nccwpck_require__.bind(__nccwpck_require__, 80013))).getMachineId;
-                break;
-            default:
-                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 320).then(__nccwpck_require__.bind(__nccwpck_require__, 74320)))
-                    .getMachineId;
-                break;
-        }
-    }
-    return getMachineIdImpl();
-}
-exports.getMachineId = getMachineId;
-//# sourceMappingURL=getMachineId.js.map
-
-/***/ }),
-
-/***/ 36517:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.normalizeType = exports.normalizeArch = void 0;
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-const normalizeArch = (nodeArchString) => {
-    // Maps from https://nodejs.org/api/os.html#osarch to arch values in spec:
-    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/host.md
-    switch (nodeArchString) {
-        case 'arm':
-            return 'arm32';
-        case 'ppc':
-            return 'ppc32';
-        case 'x64':
-            return 'amd64';
-        default:
-            return nodeArchString;
-    }
-};
-exports.normalizeArch = normalizeArch;
-const normalizeType = (nodePlatform) => {
-    // Maps from https://nodejs.org/api/os.html#osplatform to arch values in spec:
-    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/os.md
-    switch (nodePlatform) {
-        case 'sunos':
-            return 'solaris';
-        case 'win32':
-            return 'windows';
-        default:
-            return nodePlatform;
-    }
-};
-exports.normalizeType = normalizeType;
-//# sourceMappingURL=utils.js.map
-
-/***/ }),
-
-/***/ 75647:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.defaultServiceName = exports.emptyResource = exports.defaultResource = exports.resourceFromAttributes = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = exports.detectResources = void 0;
-var detect_resources_1 = __nccwpck_require__(43504);
-Object.defineProperty(exports, "detectResources", ({ enumerable: true, get: function () { return detect_resources_1.detectResources; } }));
-var detectors_1 = __nccwpck_require__(68463);
-Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return detectors_1.envDetector; } }));
-Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return detectors_1.hostDetector; } }));
-Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return detectors_1.osDetector; } }));
-Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return detectors_1.processDetector; } }));
-Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return detectors_1.serviceInstanceIdDetector; } }));
-var ResourceImpl_1 = __nccwpck_require__(96785);
-Object.defineProperty(exports, "resourceFromAttributes", ({ enumerable: true, get: function () { return ResourceImpl_1.resourceFromAttributes; } }));
-Object.defineProperty(exports, "defaultResource", ({ enumerable: true, get: function () { return ResourceImpl_1.defaultResource; } }));
-Object.defineProperty(exports, "emptyResource", ({ enumerable: true, get: function () { return ResourceImpl_1.emptyResource; } }));
-var default_service_name_1 = __nccwpck_require__(37062);
-Object.defineProperty(exports, "defaultServiceName", ({ enumerable: true, get: function () { return default_service_name_1.defaultServiceName; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 92946:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ATTR_WEBENGINE_VERSION = exports.ATTR_WEBENGINE_NAME = exports.ATTR_WEBENGINE_DESCRIPTION = exports.ATTR_SERVICE_NAMESPACE = exports.ATTR_SERVICE_INSTANCE_ID = exports.ATTR_PROCESS_RUNTIME_VERSION = exports.ATTR_PROCESS_RUNTIME_NAME = exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = exports.ATTR_PROCESS_PID = exports.ATTR_PROCESS_OWNER = exports.ATTR_PROCESS_EXECUTABLE_PATH = exports.ATTR_PROCESS_EXECUTABLE_NAME = exports.ATTR_PROCESS_COMMAND_ARGS = exports.ATTR_PROCESS_COMMAND = exports.ATTR_OS_VERSION = exports.ATTR_OS_TYPE = exports.ATTR_K8S_POD_NAME = exports.ATTR_K8S_NAMESPACE_NAME = exports.ATTR_K8S_DEPLOYMENT_NAME = exports.ATTR_K8S_CLUSTER_NAME = exports.ATTR_HOST_TYPE = exports.ATTR_HOST_NAME = exports.ATTR_HOST_IMAGE_VERSION = exports.ATTR_HOST_IMAGE_NAME = exports.ATTR_HOST_IMAGE_ID = exports.ATTR_HOST_ID = exports.ATTR_HOST_ARCH = exports.ATTR_CONTAINER_NAME = exports.ATTR_CONTAINER_IMAGE_TAGS = exports.ATTR_CONTAINER_IMAGE_NAME = exports.ATTR_CONTAINER_ID = exports.ATTR_CLOUD_REGION = exports.ATTR_CLOUD_PROVIDER = exports.ATTR_CLOUD_AVAILABILITY_ZONE = exports.ATTR_CLOUD_ACCOUNT_ID = void 0;
-/*
- * This file contains a copy of unstable semantic convention definitions
- * used by this package.
- * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
- */
-/**
- * The cloud account ID the resource is assigned to.
- *
- * @example 111111111111
- * @example opentelemetry
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CLOUD_ACCOUNT_ID = 'cloud.account.id';
-/**
- * Cloud regions often have multiple, isolated locations known as zones to increase availability. Availability zone represents the zone where the resource is running.
- *
- * @example us-east-1c
- *
- * @note Availability zones are called "zones" on Alibaba Cloud and Google Cloud.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CLOUD_AVAILABILITY_ZONE = 'cloud.availability_zone';
-/**
- * Name of the cloud provider.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CLOUD_PROVIDER = 'cloud.provider';
-/**
- * The geographical region the resource is running.
- *
- * @example us-central1
- * @example us-east-1
- *
- * @note Refer to your provider's docs to see the available regions, for example [Alibaba Cloud regions](https://www.alibabacloud.com/help/doc-detail/40654.htm), [AWS regions](https://aws.amazon.com/about-aws/global-infrastructure/regions_az/), [Azure regions](https://azure.microsoft.com/global-infrastructure/geographies/), [Google Cloud regions](https://cloud.google.com/about/locations), or [Tencent Cloud regions](https://www.tencentcloud.com/document/product/213/6091).
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CLOUD_REGION = 'cloud.region';
-/**
- * Container ID. Usually a UUID, as for example used to [identify Docker containers](https://docs.docker.com/engine/containers/run/#container-identification). The UUID might be abbreviated.
- *
- * @example a3bf90e006b2
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CONTAINER_ID = 'container.id';
-/**
- * Name of the image the container was built on.
- *
- * @example gcr.io/opentelemetry/operator
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CONTAINER_IMAGE_NAME = 'container.image.name';
-/**
- * Container image tags. An example can be found in [Docker Image Inspect](https://docs.docker.com/engine/api/v1.43/#tag/Image/operation/ImageInspect). Should be only the `<tag>` section of the full name for example from `registry.example.com/my-org/my-image:<tag>`.
- *
- * @example ["v1.27.1", "3.5.7-0"]
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CONTAINER_IMAGE_TAGS = 'container.image.tags';
-/**
- * Container name used by container runtime.
- *
- * @example opentelemetry-autoconf
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_CONTAINER_NAME = 'container.name';
-/**
- * The CPU architecture the host system is running on.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_ARCH = 'host.arch';
-/**
- * Unique host ID. For Cloud, this must be the instance_id assigned by the cloud provider. For non-containerized systems, this should be the `machine-id`. See the table below for the sources to use to determine the `machine-id` based on operating system.
- *
- * @example fdbf79e8af94cb7f9e8df36789187052
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_ID = 'host.id';
-/**
- * VM image ID or host OS image ID. For Cloud, this value is from the provider.
- *
- * @example ami-07b06b442921831e5
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_IMAGE_ID = 'host.image.id';
-/**
- * Name of the VM image or OS install the host was instantiated from.
- *
- * @example infra-ami-eks-worker-node-7d4ec78312
- * @example CentOS-8-x86_64-1905
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_IMAGE_NAME = 'host.image.name';
-/**
- * The version string of the VM image or host OS as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
- *
- * @example 0.1
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_IMAGE_VERSION = 'host.image.version';
-/**
- * Name of the host. On Unix systems, it may contain what the hostname command returns, or the fully qualified hostname, or another name specified by the user.
- *
- * @example opentelemetry-test
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_NAME = 'host.name';
-/**
- * Type of host. For Cloud, this must be the machine type.
- *
- * @example n1-standard-1
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_HOST_TYPE = 'host.type';
-/**
- * The name of the cluster.
- *
- * @example opentelemetry-cluster
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_K8S_CLUSTER_NAME = 'k8s.cluster.name';
-/**
- * The name of the Deployment.
- *
- * @example opentelemetry
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_K8S_DEPLOYMENT_NAME = 'k8s.deployment.name';
-/**
- * The name of the namespace that the pod is running in.
- *
- * @example default
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_K8S_NAMESPACE_NAME = 'k8s.namespace.name';
-/**
- * The name of the Pod.
- *
- * @example opentelemetry-pod-autoconf
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_K8S_POD_NAME = 'k8s.pod.name';
-/**
- * The operating system type.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_OS_TYPE = 'os.type';
-/**
- * The version string of the operating system as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
- *
- * @example 14.2.1
- * @example 18.04.1
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_OS_VERSION = 'os.version';
-/**
- * The command used to launch the process (i.e. the command name). On Linux based systems, can be set to the zeroth string in `proc/[pid]/cmdline`. On Windows, can be set to the first parameter extracted from `GetCommandLineW`.
- *
- * @example cmd/otelcol
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_COMMAND = 'process.command';
-/**
- * All the command arguments (including the command/executable itself) as received by the process. On Linux-based systems (and some other Unixoid systems supporting procfs), can be set according to the list of null-delimited strings extracted from `proc/[pid]/cmdline`. For libc-based executables, this would be the full argv vector passed to `main`.
- *
- * @example ["cmd/otecol", "--config=config.yaml"]
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_COMMAND_ARGS = 'process.command_args';
-/**
- * The name of the process executable. On Linux based systems, this **SHOULD** be set to the base name of the target of `/proc/[pid]/exe`. On Windows, this **SHOULD** be set to the base name of `GetProcessImageFileNameW`.
- *
- * @example otelcol
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_EXECUTABLE_NAME = 'process.executable.name';
-/**
- * The full path to the process executable. On Linux based systems, can be set to the target of `proc/[pid]/exe`. On Windows, can be set to the result of `GetProcessImageFileNameW`.
- *
- * @example /usr/bin/cmd/otelcol
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_EXECUTABLE_PATH = 'process.executable.path';
-/**
- * The username of the user that owns the process.
- *
- * @example root
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_OWNER = 'process.owner';
-/**
- * Process identifier (PID).
- *
- * @example 1234
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_PID = 'process.pid';
-/**
- * An additional description about the runtime of the process, for example a specific vendor customization of the runtime environment.
- *
- * @example "Eclipse OpenJ9 Eclipse OpenJ9 VM openj9-0.21.0"
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = 'process.runtime.description';
-/**
- * The name of the runtime of this process.
- *
- * @example OpenJDK Runtime Environment
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_RUNTIME_NAME = 'process.runtime.name';
-/**
- * The version of the runtime of this process, as returned by the runtime without modification.
- *
- * @example "14.0.2"
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_PROCESS_RUNTIME_VERSION = 'process.runtime.version';
-/**
- * The string ID of the service instance.
- *
- * @example 627cc493-f310-47de-96bd-71410b7dec09
- *
- * @note **MUST** be unique for each instance of the same `service.namespace,service.name` pair (in other words
- * `service.namespace,service.name,service.instance.id` triplet **MUST** be globally unique). The ID helps to
- * distinguish instances of the same service that exist at the same time (e.g. instances of a horizontally scaled
- * service).
- *
- * Implementations, such as SDKs, are recommended to generate a random Version 1 or Version 4 [RFC
- * 4122](https://www.ietf.org/rfc/rfc4122.txt) UUID, but are free to use an inherent unique ID as the source of
- * this value if stability is desirable. In that case, the ID **SHOULD** be used as source of a UUID Version 5 and
- * **SHOULD** use the following UUID as the namespace: `4d63009a-8d0f-11ee-aad7-4c796ed8e320`.
- *
- * UUIDs are typically recommended, as only an opaque value for the purposes of identifying a service instance is
- * needed. Similar to what can be seen in the man page for the
- * [`/etc/machine-id`](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html) file, the underlying
- * data, such as pod name and namespace should be treated as confidential, being the user's choice to expose it
- * or not via another resource attribute.
- *
- * For applications running behind an application server (like unicorn), we do not recommend using one identifier
- * for all processes participating in the application. Instead, it's recommended each division (e.g. a worker
- * thread in unicorn) to have its own instance.id.
- *
- * It's not recommended for a Collector to set `service.instance.id` if it can't unambiguously determine the
- * service instance that is generating that telemetry. For instance, creating an UUID based on `pod.name` will
- * likely be wrong, as the Collector might not know from which container within that pod the telemetry originated.
- * However, Collectors can set the `service.instance.id` if they can unambiguously determine the service instance
- * for that telemetry. This is typically the case for scraping receivers, as they know the target address and
- * port.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_SERVICE_INSTANCE_ID = 'service.instance.id';
-/**
- * A namespace for `service.name`.
- *
- * @example Shop
- *
- * @note A string value having a meaning that helps to distinguish a group of services, for example the team name that owns a group of services. `service.name` is expected to be unique within the same namespace. If `service.namespace` is not specified in the Resource then `service.name` is expected to be unique for all services that have no explicit namespace defined (so the empty/unspecified namespace is simply one more valid namespace). Zero-length namespace string is assumed equal to unspecified namespace.
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_SERVICE_NAMESPACE = 'service.namespace';
-/**
- * Additional description of the web engine (e.g. detailed version and edition information).
- *
- * @example WildFly Full 21.0.0.Final (WildFly Core 13.0.1.Final) - 2.2.2.Final
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_WEBENGINE_DESCRIPTION = 'webengine.description';
-/**
- * The name of the web engine.
- *
- * @example WildFly
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_WEBENGINE_NAME = 'webengine.name';
-/**
- * The version of the web engine.
- *
- * @example 21.0.0
- *
- * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
- */
-exports.ATTR_WEBENGINE_VERSION = 'webengine.version';
-//# sourceMappingURL=semconv.js.map
-
-/***/ }),
-
-/***/ 39322:
-/***/ ((__unused_webpack_module, exports) => {
-
-
-/*
- * Copyright The OpenTelemetry Authors
- * SPDX-License-Identifier: Apache-2.0
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.isPromiseLike = void 0;
-const isPromiseLike = (val) => {
-    return (val !== null &&
-        typeof val === 'object' &&
-        typeof val.then === 'function');
-};
-exports.isPromiseLike = isPromiseLike;
-//# sourceMappingURL=utils.js.map
-
-/***/ }),
-
 /***/ 77596:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -36795,7 +35748,7 @@ exports.Meter = Meter;
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.MeterProvider = void 0;
 const api_1 = __nccwpck_require__(63914);
-const resources_1 = __nccwpck_require__(75647);
+const resources_1 = __nccwpck_require__(41783);
 const MetricReader_1 = __nccwpck_require__(27398);
 const MeterProviderSharedState_1 = __nccwpck_require__(45936);
 const MetricCollector_1 = __nccwpck_require__(66587);
@@ -41193,6 +40146,1053 @@ exports.ViewRegistry = ViewRegistry;
 
 /***/ }),
 
+/***/ 66953:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.defaultResource = exports.emptyResource = exports.resourceFromDetectedResource = exports.resourceFromAttributes = void 0;
+const api_1 = __nccwpck_require__(63914);
+const core_1 = __nccwpck_require__(24637);
+const semantic_conventions_1 = __nccwpck_require__(13695);
+const default_service_name_1 = __nccwpck_require__(59678);
+const utils_1 = __nccwpck_require__(55554);
+class ResourceImpl {
+    _rawAttributes;
+    _asyncAttributesPending = false;
+    _schemaUrl;
+    _memoizedAttributes;
+    static FromAttributeList(attributes, options) {
+        const res = new ResourceImpl({}, options);
+        res._rawAttributes = guardedRawAttributes(attributes);
+        res._asyncAttributesPending =
+            attributes.filter(([_, val]) => (0, utils_1.isPromiseLike)(val)).length > 0;
+        return res;
+    }
+    constructor(
+    /**
+     * A dictionary of attributes with string keys and values that provide
+     * information about the entity as numbers, strings or booleans
+     * TODO: Consider to add check/validation on attributes.
+     */
+    resource, options) {
+        const attributes = resource.attributes ?? {};
+        this._rawAttributes = Object.entries(attributes).map(([k, v]) => {
+            if ((0, utils_1.isPromiseLike)(v)) {
+                // side-effect
+                this._asyncAttributesPending = true;
+            }
+            return [k, v];
+        });
+        this._rawAttributes = guardedRawAttributes(this._rawAttributes);
+        this._schemaUrl = validateSchemaUrl(options?.schemaUrl);
+    }
+    get asyncAttributesPending() {
+        return this._asyncAttributesPending;
+    }
+    async waitForAsyncAttributes() {
+        if (!this.asyncAttributesPending) {
+            return;
+        }
+        for (let i = 0; i < this._rawAttributes.length; i++) {
+            const [k, v] = this._rawAttributes[i];
+            this._rawAttributes[i] = [k, (0, utils_1.isPromiseLike)(v) ? await v : v];
+        }
+        this._asyncAttributesPending = false;
+    }
+    get attributes() {
+        if (this.asyncAttributesPending) {
+            api_1.diag.error('Accessing resource attributes before async attributes settled');
+        }
+        if (this._memoizedAttributes) {
+            return this._memoizedAttributes;
+        }
+        const attrs = {};
+        for (const [k, v] of this._rawAttributes) {
+            if ((0, utils_1.isPromiseLike)(v)) {
+                api_1.diag.debug(`Unsettled resource attribute ${k} skipped`);
+                continue;
+            }
+            if (v != null) {
+                attrs[k] ??= v;
+            }
+        }
+        // only memoize output if all attributes are settled
+        if (!this._asyncAttributesPending) {
+            this._memoizedAttributes = attrs;
+        }
+        return attrs;
+    }
+    getRawAttributes() {
+        return this._rawAttributes;
+    }
+    get schemaUrl() {
+        return this._schemaUrl;
+    }
+    merge(resource) {
+        if (resource == null)
+            return this;
+        // Order is important
+        // Spec states incoming attributes override existing attributes
+        const mergedSchemaUrl = mergeSchemaUrl(this, resource);
+        const mergedOptions = mergedSchemaUrl
+            ? { schemaUrl: mergedSchemaUrl }
+            : undefined;
+        return ResourceImpl.FromAttributeList([...resource.getRawAttributes(), ...this.getRawAttributes()], mergedOptions);
+    }
+}
+function resourceFromAttributes(attributes, options) {
+    return ResourceImpl.FromAttributeList(Object.entries(attributes), options);
+}
+exports.resourceFromAttributes = resourceFromAttributes;
+function resourceFromDetectedResource(detectedResource, options) {
+    return new ResourceImpl(detectedResource, options);
+}
+exports.resourceFromDetectedResource = resourceFromDetectedResource;
+function emptyResource() {
+    return resourceFromAttributes({});
+}
+exports.emptyResource = emptyResource;
+function defaultResource() {
+    return resourceFromAttributes({
+        [semantic_conventions_1.ATTR_SERVICE_NAME]: (0, default_service_name_1.defaultServiceName)(),
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE],
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME],
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION],
+    });
+}
+exports.defaultResource = defaultResource;
+function guardedRawAttributes(attributes) {
+    return attributes.map(([k, v]) => {
+        if ((0, utils_1.isPromiseLike)(v)) {
+            return [
+                k,
+                v.catch(err => {
+                    api_1.diag.debug('promise rejection for resource attribute: %s - %s', k, err);
+                    return undefined;
+                }),
+            ];
+        }
+        return [k, v];
+    });
+}
+function validateSchemaUrl(schemaUrl) {
+    if (typeof schemaUrl === 'string' || schemaUrl === undefined) {
+        return schemaUrl;
+    }
+    api_1.diag.warn('Schema URL must be string or undefined, got %s. Schema URL will be ignored.', schemaUrl);
+    return undefined;
+}
+function mergeSchemaUrl(old, updating) {
+    const oldSchemaUrl = old?.schemaUrl;
+    const updatingSchemaUrl = updating?.schemaUrl;
+    const isOldEmpty = oldSchemaUrl === undefined || oldSchemaUrl === '';
+    const isUpdatingEmpty = updatingSchemaUrl === undefined || updatingSchemaUrl === '';
+    if (isOldEmpty) {
+        return updatingSchemaUrl;
+    }
+    if (isUpdatingEmpty) {
+        return oldSchemaUrl;
+    }
+    if (oldSchemaUrl === updatingSchemaUrl) {
+        return oldSchemaUrl;
+    }
+    api_1.diag.warn('Schema URL merge conflict: old resource has "%s", updating resource has "%s". Resulting resource will have undefined Schema URL.', oldSchemaUrl, updatingSchemaUrl);
+    return undefined;
+}
+//# sourceMappingURL=ResourceImpl.js.map
+
+/***/ }),
+
+/***/ 59678:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports._clearDefaultServiceNameCache = exports.defaultServiceName = void 0;
+let serviceName;
+/**
+ * Returns the default service name for OpenTelemetry resources.
+ * In Node.js environments, returns "unknown_service:<process.argv0>".
+ * In browser/edge environments, returns "unknown_service".
+ */
+function defaultServiceName() {
+    if (serviceName === undefined) {
+        try {
+            const argv0 = globalThis.process.argv0;
+            serviceName = argv0 ? `unknown_service:${argv0}` : 'unknown_service';
+        }
+        catch {
+            serviceName = 'unknown_service';
+        }
+    }
+    return serviceName;
+}
+exports.defaultServiceName = defaultServiceName;
+/** @internal For testing purposes only */
+function _clearDefaultServiceNameCache() {
+    serviceName = undefined;
+}
+exports._clearDefaultServiceNameCache = _clearDefaultServiceNameCache;
+//# sourceMappingURL=default-service-name.js.map
+
+/***/ }),
+
+/***/ 22888:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.detectResources = void 0;
+const api_1 = __nccwpck_require__(63914);
+const ResourceImpl_1 = __nccwpck_require__(66953);
+/**
+ * Runs all resource detectors and returns the results merged into a single Resource.
+ *
+ * @param config Configuration for resource detection
+ */
+const detectResources = (config = {}) => {
+    const resources = (config.detectors || []).map(d => {
+        try {
+            const resource = (0, ResourceImpl_1.resourceFromDetectedResource)(d.detect(config));
+            api_1.diag.debug(`${d.constructor.name} found resource.`, resource);
+            return resource;
+        }
+        catch (e) {
+            api_1.diag.debug(`${d.constructor.name} failed: ${e.message}`);
+            return (0, ResourceImpl_1.emptyResource)();
+        }
+    });
+    return resources.reduce((acc, resource) => acc.merge(resource), (0, ResourceImpl_1.emptyResource)());
+};
+exports.detectResources = detectResources;
+//# sourceMappingURL=detect-resources.js.map
+
+/***/ }),
+
+/***/ 5002:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.envDetector = void 0;
+const api_1 = __nccwpck_require__(63914);
+const semantic_conventions_1 = __nccwpck_require__(13695);
+const core_1 = __nccwpck_require__(24637);
+/**
+ * EnvDetector can be used to detect the presence of and create a Resource
+ * from the OTEL_RESOURCE_ATTRIBUTES environment variable.
+ */
+class EnvDetector {
+    // Type, attribute keys, and attribute values should not exceed 256 characters.
+    _MAX_LENGTH = 255;
+    // OTEL_RESOURCE_ATTRIBUTES is a comma-separated list of attributes.
+    _COMMA_SEPARATOR = ',';
+    // OTEL_RESOURCE_ATTRIBUTES contains key value pair separated by '='.
+    _LABEL_KEY_VALUE_SPLITTER = '=';
+    /**
+     * Returns a {@link Resource} populated with attributes from the
+     * OTEL_RESOURCE_ATTRIBUTES environment variable. Note this is an async
+     * function to conform to the Detector interface.
+     *
+     * @param config The resource detection config
+     */
+    detect(_config) {
+        const attributes = {};
+        const rawAttributes = (0, core_1.getStringFromEnv)('OTEL_RESOURCE_ATTRIBUTES');
+        const serviceName = (0, core_1.getStringFromEnv)('OTEL_SERVICE_NAME');
+        if (rawAttributes) {
+            try {
+                const parsedAttributes = this._parseResourceAttributes(rawAttributes);
+                Object.assign(attributes, parsedAttributes);
+            }
+            catch (e) {
+                api_1.diag.debug(`EnvDetector failed: ${e instanceof Error ? e.message : e}`);
+            }
+        }
+        if (serviceName) {
+            attributes[semantic_conventions_1.ATTR_SERVICE_NAME] = serviceName;
+        }
+        return { attributes };
+    }
+    /**
+     * Creates an attribute map from the OTEL_RESOURCE_ATTRIBUTES environment
+     * variable.
+     *
+     * OTEL_RESOURCE_ATTRIBUTES: A comma-separated list of attributes in the
+     * format "key1=value1,key2=value2". The ',' and '=' characters in keys
+     * and values MUST be percent-encoded. Other characters MAY be percent-encoded.
+     *
+     * Per the spec, on any error (e.g., decoding failure), the entire environment
+     * variable value is discarded.
+     *
+     * @param rawEnvAttributes The resource attributes as a comma-separated list
+     * of key/value pairs.
+     * @returns The parsed resource attributes.
+     * @throws Error if parsing fails (caller handles by discarding all attributes)
+     */
+    _parseResourceAttributes(rawEnvAttributes) {
+        if (!rawEnvAttributes)
+            return {};
+        const attributes = {};
+        const rawAttributes = rawEnvAttributes
+            .split(this._COMMA_SEPARATOR)
+            .filter(attr => attr.trim() !== ''); // Filter out empty entries
+        for (const rawAttribute of rawAttributes) {
+            const keyValuePair = rawAttribute.split(this._LABEL_KEY_VALUE_SPLITTER);
+            // Per spec: ',' and '=' MUST be percent-encoded in keys and values.
+            // If we get != 2 parts, there's an unencoded '=' which is an error.
+            if (keyValuePair.length !== 2) {
+                throw new Error(`Invalid format for OTEL_RESOURCE_ATTRIBUTES: "${rawAttribute}". ` +
+                    "Expected format: key=value. The ',' and '=' characters must be percent-encoded in keys and values.");
+            }
+            const [rawKey, rawValue] = keyValuePair;
+            const key = rawKey.trim();
+            const value = rawValue.trim();
+            if (key.length === 0) {
+                throw new Error(`Invalid OTEL_RESOURCE_ATTRIBUTES: empty attribute key in "${rawAttribute}".`);
+            }
+            let decodedKey;
+            let decodedValue;
+            try {
+                decodedKey = decodeURIComponent(key);
+                decodedValue = decodeURIComponent(value);
+            }
+            catch (e) {
+                throw new Error(`Failed to percent-decode OTEL_RESOURCE_ATTRIBUTES entry "${rawAttribute}": ${e instanceof Error ? e.message : e}`, { cause: e });
+            }
+            if (decodedKey.length > this._MAX_LENGTH) {
+                throw new Error(`Attribute key exceeds the maximum length of ${this._MAX_LENGTH} characters: "${decodedKey}".`);
+            }
+            if (decodedValue.length > this._MAX_LENGTH) {
+                throw new Error(`Attribute value exceeds the maximum length of ${this._MAX_LENGTH} characters for key "${decodedKey}".`);
+            }
+            attributes[decodedKey] = decodedValue;
+        }
+        return attributes;
+    }
+}
+exports.envDetector = new EnvDetector();
+//# sourceMappingURL=EnvDetector.js.map
+
+/***/ }),
+
+/***/ 34949:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.noopDetector = exports.NoopDetector = void 0;
+class NoopDetector {
+    detect() {
+        return {
+            attributes: {},
+        };
+    }
+}
+exports.NoopDetector = NoopDetector;
+exports.noopDetector = new NoopDetector();
+//# sourceMappingURL=NoopDetector.js.map
+
+/***/ }),
+
+/***/ 89383:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.noopDetector = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = void 0;
+var EnvDetector_1 = __nccwpck_require__(5002);
+Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return EnvDetector_1.envDetector; } }));
+var platform_1 = __nccwpck_require__(74827);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return platform_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return platform_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return platform_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return platform_1.serviceInstanceIdDetector; } }));
+var NoopDetector_1 = __nccwpck_require__(34949);
+Object.defineProperty(exports, "noopDetector", ({ enumerable: true, get: function () { return NoopDetector_1.noopDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 74827:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+var node_1 = __nccwpck_require__(11188);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return node_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return node_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return node_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return node_1.serviceInstanceIdDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 99258:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.hostDetector = void 0;
+const semconv_1 = __nccwpck_require__(72874);
+const os_1 = __nccwpck_require__(70857);
+const getMachineId_1 = __nccwpck_require__(75530);
+const utils_1 = __nccwpck_require__(88829);
+/**
+ * HostDetector detects the resources related to the host current process is
+ * running on. Currently only non-cloud-based attributes are included.
+ */
+class HostDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_HOST_NAME]: (0, os_1.hostname)(),
+            [semconv_1.ATTR_HOST_ARCH]: (0, utils_1.normalizeArch)((0, os_1.arch)()),
+            [semconv_1.ATTR_HOST_ID]: (0, getMachineId_1.getMachineId)(),
+        };
+        return { attributes };
+    }
+}
+exports.hostDetector = new HostDetector();
+//# sourceMappingURL=HostDetector.js.map
+
+/***/ }),
+
+/***/ 45762:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.osDetector = void 0;
+const semconv_1 = __nccwpck_require__(72874);
+const os_1 = __nccwpck_require__(70857);
+const utils_1 = __nccwpck_require__(88829);
+/**
+ * OSDetector detects the resources related to the operating system (OS) on
+ * which the process represented by this resource is running.
+ */
+class OSDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_OS_TYPE]: (0, utils_1.normalizeType)((0, os_1.platform)()),
+            [semconv_1.ATTR_OS_VERSION]: (0, os_1.release)(),
+        };
+        return { attributes };
+    }
+}
+exports.osDetector = new OSDetector();
+//# sourceMappingURL=OSDetector.js.map
+
+/***/ }),
+
+/***/ 43767:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.processDetector = void 0;
+const api_1 = __nccwpck_require__(63914);
+const semconv_1 = __nccwpck_require__(72874);
+const os = __nccwpck_require__(70857);
+/**
+ * ProcessDetector will be used to detect the resources related current process running
+ * and being instrumented from the NodeJS Process module.
+ */
+class ProcessDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_PROCESS_PID]: process.pid,
+            [semconv_1.ATTR_PROCESS_EXECUTABLE_NAME]: process.title,
+            [semconv_1.ATTR_PROCESS_EXECUTABLE_PATH]: process.execPath,
+            [semconv_1.ATTR_PROCESS_COMMAND_ARGS]: [
+                process.argv[0],
+                ...process.execArgv,
+                ...process.argv.slice(1),
+            ],
+            [semconv_1.ATTR_PROCESS_RUNTIME_VERSION]: process.versions.node,
+            [semconv_1.ATTR_PROCESS_RUNTIME_NAME]: 'nodejs',
+            [semconv_1.ATTR_PROCESS_RUNTIME_DESCRIPTION]: 'Node.js',
+        };
+        if (process.argv.length > 1) {
+            attributes[semconv_1.ATTR_PROCESS_COMMAND] = process.argv[1];
+        }
+        try {
+            const userInfo = os.userInfo();
+            attributes[semconv_1.ATTR_PROCESS_OWNER] = userInfo.username;
+        }
+        catch (e) {
+            api_1.diag.debug(`error obtaining process owner: ${e}`);
+        }
+        return { attributes };
+    }
+}
+exports.processDetector = new ProcessDetector();
+//# sourceMappingURL=ProcessDetector.js.map
+
+/***/ }),
+
+/***/ 41087:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = void 0;
+const semconv_1 = __nccwpck_require__(72874);
+const crypto_1 = __nccwpck_require__(76982);
+/**
+ * ServiceInstanceIdDetector detects the resources related to the service instance ID.
+ */
+class ServiceInstanceIdDetector {
+    // Multiple calls to ServiceInstanceIdDetector return the same ID.
+    _serviceInstanceId;
+    detect(_config) {
+        if (!this._serviceInstanceId) {
+            this._serviceInstanceId = (0, crypto_1.randomUUID)();
+        }
+        return {
+            attributes: {
+                [semconv_1.ATTR_SERVICE_INSTANCE_ID]: this._serviceInstanceId,
+            },
+        };
+    }
+}
+/**
+ * @experimental
+ */
+exports.serviceInstanceIdDetector = new ServiceInstanceIdDetector();
+//# sourceMappingURL=ServiceInstanceIdDetector.js.map
+
+/***/ }),
+
+/***/ 11188:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
+var HostDetector_1 = __nccwpck_require__(99258);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return HostDetector_1.hostDetector; } }));
+var OSDetector_1 = __nccwpck_require__(45762);
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return OSDetector_1.osDetector; } }));
+var ProcessDetector_1 = __nccwpck_require__(43767);
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return ProcessDetector_1.processDetector; } }));
+var ServiceInstanceIdDetector_1 = __nccwpck_require__(41087);
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return ServiceInstanceIdDetector_1.serviceInstanceIdDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 75530:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getMachineId = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const process = __nccwpck_require__(932);
+let getMachineIdImpl;
+async function getMachineId() {
+    if (!getMachineIdImpl) {
+        switch (process.platform) {
+            case 'darwin':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 168).then(__nccwpck_require__.bind(__nccwpck_require__, 17168)))
+                    .getMachineId;
+                break;
+            case 'linux':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 861).then(__nccwpck_require__.bind(__nccwpck_require__, 44861)))
+                    .getMachineId;
+                break;
+            case 'freebsd':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 54).then(__nccwpck_require__.bind(__nccwpck_require__, 10054))).getMachineId;
+                break;
+            case 'win32':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 85).then(__nccwpck_require__.bind(__nccwpck_require__, 36085))).getMachineId;
+                break;
+            default:
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 544).then(__nccwpck_require__.bind(__nccwpck_require__, 15544)))
+                    .getMachineId;
+                break;
+        }
+    }
+    return getMachineIdImpl();
+}
+exports.getMachineId = getMachineId;
+//# sourceMappingURL=getMachineId.js.map
+
+/***/ }),
+
+/***/ 88829:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.normalizeType = exports.normalizeArch = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const normalizeArch = (nodeArchString) => {
+    // Maps from https://nodejs.org/api/os.html#osarch to arch values in spec:
+    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/host.md
+    switch (nodeArchString) {
+        case 'arm':
+            return 'arm32';
+        case 'ppc':
+            return 'ppc32';
+        case 'x64':
+            return 'amd64';
+        default:
+            return nodeArchString;
+    }
+};
+exports.normalizeArch = normalizeArch;
+const normalizeType = (nodePlatform) => {
+    // Maps from https://nodejs.org/api/os.html#osplatform to arch values in spec:
+    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/os.md
+    switch (nodePlatform) {
+        case 'sunos':
+            return 'solaris';
+        case 'win32':
+            return 'windows';
+        default:
+            return nodePlatform;
+    }
+};
+exports.normalizeType = normalizeType;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
+/***/ 41783:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.defaultServiceName = exports.emptyResource = exports.defaultResource = exports.resourceFromAttributes = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = exports.detectResources = void 0;
+var detect_resources_1 = __nccwpck_require__(22888);
+Object.defineProperty(exports, "detectResources", ({ enumerable: true, get: function () { return detect_resources_1.detectResources; } }));
+var detectors_1 = __nccwpck_require__(89383);
+Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return detectors_1.envDetector; } }));
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return detectors_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return detectors_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return detectors_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return detectors_1.serviceInstanceIdDetector; } }));
+var ResourceImpl_1 = __nccwpck_require__(66953);
+Object.defineProperty(exports, "resourceFromAttributes", ({ enumerable: true, get: function () { return ResourceImpl_1.resourceFromAttributes; } }));
+Object.defineProperty(exports, "defaultResource", ({ enumerable: true, get: function () { return ResourceImpl_1.defaultResource; } }));
+Object.defineProperty(exports, "emptyResource", ({ enumerable: true, get: function () { return ResourceImpl_1.emptyResource; } }));
+var default_service_name_1 = __nccwpck_require__(59678);
+Object.defineProperty(exports, "defaultServiceName", ({ enumerable: true, get: function () { return default_service_name_1.defaultServiceName; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 72874:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ATTR_WEBENGINE_VERSION = exports.ATTR_WEBENGINE_NAME = exports.ATTR_WEBENGINE_DESCRIPTION = exports.ATTR_SERVICE_NAMESPACE = exports.ATTR_SERVICE_INSTANCE_ID = exports.ATTR_PROCESS_RUNTIME_VERSION = exports.ATTR_PROCESS_RUNTIME_NAME = exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = exports.ATTR_PROCESS_PID = exports.ATTR_PROCESS_OWNER = exports.ATTR_PROCESS_EXECUTABLE_PATH = exports.ATTR_PROCESS_EXECUTABLE_NAME = exports.ATTR_PROCESS_COMMAND_ARGS = exports.ATTR_PROCESS_COMMAND = exports.ATTR_OS_VERSION = exports.ATTR_OS_TYPE = exports.ATTR_K8S_POD_NAME = exports.ATTR_K8S_NAMESPACE_NAME = exports.ATTR_K8S_DEPLOYMENT_NAME = exports.ATTR_K8S_CLUSTER_NAME = exports.ATTR_HOST_TYPE = exports.ATTR_HOST_NAME = exports.ATTR_HOST_IMAGE_VERSION = exports.ATTR_HOST_IMAGE_NAME = exports.ATTR_HOST_IMAGE_ID = exports.ATTR_HOST_ID = exports.ATTR_HOST_ARCH = exports.ATTR_CONTAINER_NAME = exports.ATTR_CONTAINER_IMAGE_TAGS = exports.ATTR_CONTAINER_IMAGE_NAME = exports.ATTR_CONTAINER_ID = exports.ATTR_CLOUD_REGION = exports.ATTR_CLOUD_PROVIDER = exports.ATTR_CLOUD_AVAILABILITY_ZONE = exports.ATTR_CLOUD_ACCOUNT_ID = void 0;
+/*
+ * This file contains a copy of unstable semantic convention definitions
+ * used by this package.
+ * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
+ */
+/**
+ * The cloud account ID the resource is assigned to.
+ *
+ * @example 111111111111
+ * @example opentelemetry
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_ACCOUNT_ID = 'cloud.account.id';
+/**
+ * Cloud regions often have multiple, isolated locations known as zones to increase availability. Availability zone represents the zone where the resource is running.
+ *
+ * @example us-east-1c
+ *
+ * @note Availability zones are called "zones" on Alibaba Cloud and Google Cloud.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_AVAILABILITY_ZONE = 'cloud.availability_zone';
+/**
+ * Name of the cloud provider.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_PROVIDER = 'cloud.provider';
+/**
+ * The geographical region the resource is running.
+ *
+ * @example us-central1
+ * @example us-east-1
+ *
+ * @note Refer to your provider's docs to see the available regions, for example [Alibaba Cloud regions](https://www.alibabacloud.com/help/doc-detail/40654.htm), [AWS regions](https://aws.amazon.com/about-aws/global-infrastructure/regions_az/), [Azure regions](https://azure.microsoft.com/global-infrastructure/geographies/), [Google Cloud regions](https://cloud.google.com/about/locations), or [Tencent Cloud regions](https://www.tencentcloud.com/document/product/213/6091).
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_REGION = 'cloud.region';
+/**
+ * Container ID. Usually a UUID, as for example used to [identify Docker containers](https://docs.docker.com/engine/containers/run/#container-identification). The UUID might be abbreviated.
+ *
+ * @example a3bf90e006b2
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_ID = 'container.id';
+/**
+ * Name of the image the container was built on.
+ *
+ * @example gcr.io/opentelemetry/operator
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_IMAGE_NAME = 'container.image.name';
+/**
+ * Container image tags. An example can be found in [Docker Image Inspect](https://docs.docker.com/engine/api/v1.43/#tag/Image/operation/ImageInspect). Should be only the `<tag>` section of the full name for example from `registry.example.com/my-org/my-image:<tag>`.
+ *
+ * @example ["v1.27.1", "3.5.7-0"]
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_IMAGE_TAGS = 'container.image.tags';
+/**
+ * Container name used by container runtime.
+ *
+ * @example opentelemetry-autoconf
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_NAME = 'container.name';
+/**
+ * The CPU architecture the host system is running on.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_ARCH = 'host.arch';
+/**
+ * Unique host ID. For Cloud, this must be the instance_id assigned by the cloud provider. For non-containerized systems, this should be the `machine-id`. See the table below for the sources to use to determine the `machine-id` based on operating system.
+ *
+ * @example fdbf79e8af94cb7f9e8df36789187052
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_ID = 'host.id';
+/**
+ * VM image ID or host OS image ID. For Cloud, this value is from the provider.
+ *
+ * @example ami-07b06b442921831e5
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_ID = 'host.image.id';
+/**
+ * Name of the VM image or OS install the host was instantiated from.
+ *
+ * @example infra-ami-eks-worker-node-7d4ec78312
+ * @example CentOS-8-x86_64-1905
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_NAME = 'host.image.name';
+/**
+ * The version string of the VM image or host OS as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
+ *
+ * @example 0.1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_VERSION = 'host.image.version';
+/**
+ * Name of the host. On Unix systems, it may contain what the hostname command returns, or the fully qualified hostname, or another name specified by the user.
+ *
+ * @example opentelemetry-test
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_NAME = 'host.name';
+/**
+ * Type of host. For Cloud, this must be the machine type.
+ *
+ * @example n1-standard-1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_TYPE = 'host.type';
+/**
+ * The name of the cluster.
+ *
+ * @example opentelemetry-cluster
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_CLUSTER_NAME = 'k8s.cluster.name';
+/**
+ * The name of the Deployment.
+ *
+ * @example opentelemetry
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_DEPLOYMENT_NAME = 'k8s.deployment.name';
+/**
+ * The name of the namespace that the pod is running in.
+ *
+ * @example default
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_NAMESPACE_NAME = 'k8s.namespace.name';
+/**
+ * The name of the Pod.
+ *
+ * @example opentelemetry-pod-autoconf
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_POD_NAME = 'k8s.pod.name';
+/**
+ * The operating system type.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OS_TYPE = 'os.type';
+/**
+ * The version string of the operating system as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
+ *
+ * @example 14.2.1
+ * @example 18.04.1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OS_VERSION = 'os.version';
+/**
+ * The command used to launch the process (i.e. the command name). On Linux based systems, can be set to the zeroth string in `proc/[pid]/cmdline`. On Windows, can be set to the first parameter extracted from `GetCommandLineW`.
+ *
+ * @example cmd/otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_COMMAND = 'process.command';
+/**
+ * All the command arguments (including the command/executable itself) as received by the process. On Linux-based systems (and some other Unixoid systems supporting procfs), can be set according to the list of null-delimited strings extracted from `proc/[pid]/cmdline`. For libc-based executables, this would be the full argv vector passed to `main`.
+ *
+ * @example ["cmd/otecol", "--config=config.yaml"]
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_COMMAND_ARGS = 'process.command_args';
+/**
+ * The name of the process executable. On Linux based systems, this **SHOULD** be set to the base name of the target of `/proc/[pid]/exe`. On Windows, this **SHOULD** be set to the base name of `GetProcessImageFileNameW`.
+ *
+ * @example otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_EXECUTABLE_NAME = 'process.executable.name';
+/**
+ * The full path to the process executable. On Linux based systems, can be set to the target of `proc/[pid]/exe`. On Windows, can be set to the result of `GetProcessImageFileNameW`.
+ *
+ * @example /usr/bin/cmd/otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_EXECUTABLE_PATH = 'process.executable.path';
+/**
+ * The username of the user that owns the process.
+ *
+ * @example root
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_OWNER = 'process.owner';
+/**
+ * Process identifier (PID).
+ *
+ * @example 1234
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_PID = 'process.pid';
+/**
+ * An additional description about the runtime of the process, for example a specific vendor customization of the runtime environment.
+ *
+ * @example "Eclipse OpenJ9 Eclipse OpenJ9 VM openj9-0.21.0"
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = 'process.runtime.description';
+/**
+ * The name of the runtime of this process.
+ *
+ * @example OpenJDK Runtime Environment
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_NAME = 'process.runtime.name';
+/**
+ * The version of the runtime of this process, as returned by the runtime without modification.
+ *
+ * @example "14.0.2"
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_VERSION = 'process.runtime.version';
+/**
+ * The string ID of the service instance.
+ *
+ * @example 627cc493-f310-47de-96bd-71410b7dec09
+ *
+ * @note **MUST** be unique for each instance of the same `service.namespace,service.name` pair (in other words
+ * `service.namespace,service.name,service.instance.id` triplet **MUST** be globally unique). The ID helps to
+ * distinguish instances of the same service that exist at the same time (e.g. instances of a horizontally scaled
+ * service).
+ *
+ * Implementations, such as SDKs, are recommended to generate a random Version 1 or Version 4 [RFC
+ * 4122](https://www.ietf.org/rfc/rfc4122.txt) UUID, but are free to use an inherent unique ID as the source of
+ * this value if stability is desirable. In that case, the ID **SHOULD** be used as source of a UUID Version 5 and
+ * **SHOULD** use the following UUID as the namespace: `4d63009a-8d0f-11ee-aad7-4c796ed8e320`.
+ *
+ * UUIDs are typically recommended, as only an opaque value for the purposes of identifying a service instance is
+ * needed. Similar to what can be seen in the man page for the
+ * [`/etc/machine-id`](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html) file, the underlying
+ * data, such as pod name and namespace should be treated as confidential, being the user's choice to expose it
+ * or not via another resource attribute.
+ *
+ * For applications running behind an application server (like unicorn), we do not recommend using one identifier
+ * for all processes participating in the application. Instead, it's recommended each division (e.g. a worker
+ * thread in unicorn) to have its own instance.id.
+ *
+ * It's not recommended for a Collector to set `service.instance.id` if it can't unambiguously determine the
+ * service instance that is generating that telemetry. For instance, creating an UUID based on `pod.name` will
+ * likely be wrong, as the Collector might not know from which container within that pod the telemetry originated.
+ * However, Collectors can set the `service.instance.id` if they can unambiguously determine the service instance
+ * for that telemetry. This is typically the case for scraping receivers, as they know the target address and
+ * port.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_SERVICE_INSTANCE_ID = 'service.instance.id';
+/**
+ * A namespace for `service.name`.
+ *
+ * @example Shop
+ *
+ * @note A string value having a meaning that helps to distinguish a group of services, for example the team name that owns a group of services. `service.name` is expected to be unique within the same namespace. If `service.namespace` is not specified in the Resource then `service.name` is expected to be unique for all services that have no explicit namespace defined (so the empty/unspecified namespace is simply one more valid namespace). Zero-length namespace string is assumed equal to unspecified namespace.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_SERVICE_NAMESPACE = 'service.namespace';
+/**
+ * Additional description of the web engine (e.g. detailed version and edition information).
+ *
+ * @example WildFly Full 21.0.0.Final (WildFly Core 13.0.1.Final) - 2.2.2.Final
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_DESCRIPTION = 'webengine.description';
+/**
+ * The name of the web engine.
+ *
+ * @example WildFly
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_NAME = 'webengine.name';
+/**
+ * The version of the web engine.
+ *
+ * @example 21.0.0
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_VERSION = 'webengine.version';
+//# sourceMappingURL=semconv.js.map
+
+/***/ }),
+
+/***/ 55554:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isPromiseLike = void 0;
+const isPromiseLike = (val) => {
+    return (val !== null &&
+        typeof val === 'object' &&
+        typeof val.then === 'function');
+};
+exports.isPromiseLike = isPromiseLike;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
 /***/ 77254:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -42219,7 +42219,7 @@ function samplingDecisionToString(decision) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.TracerProvider = void 0;
 const api_1 = __nccwpck_require__(63914);
-const resources_1 = __nccwpck_require__(75647);
+const resources_1 = __nccwpck_require__(63483);
 const Tracer_1 = __nccwpck_require__(15649);
 const MultiSpanProcessor_1 = __nccwpck_require__(94975);
 const ParentBasedSampler_1 = __nccwpck_require__(53544);
@@ -43458,6 +43458,1053 @@ exports.VERSION = void 0;
 // this is autogenerated file, see scripts/version-update.js
 exports.VERSION = '2.11.0';
 //# sourceMappingURL=version.js.map
+
+/***/ }),
+
+/***/ 48541:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.defaultResource = exports.emptyResource = exports.resourceFromDetectedResource = exports.resourceFromAttributes = void 0;
+const api_1 = __nccwpck_require__(63914);
+const core_1 = __nccwpck_require__(24637);
+const semantic_conventions_1 = __nccwpck_require__(13695);
+const default_service_name_1 = __nccwpck_require__(90866);
+const utils_1 = __nccwpck_require__(6598);
+class ResourceImpl {
+    _rawAttributes;
+    _asyncAttributesPending = false;
+    _schemaUrl;
+    _memoizedAttributes;
+    static FromAttributeList(attributes, options) {
+        const res = new ResourceImpl({}, options);
+        res._rawAttributes = guardedRawAttributes(attributes);
+        res._asyncAttributesPending =
+            attributes.filter(([_, val]) => (0, utils_1.isPromiseLike)(val)).length > 0;
+        return res;
+    }
+    constructor(
+    /**
+     * A dictionary of attributes with string keys and values that provide
+     * information about the entity as numbers, strings or booleans
+     * TODO: Consider to add check/validation on attributes.
+     */
+    resource, options) {
+        const attributes = resource.attributes ?? {};
+        this._rawAttributes = Object.entries(attributes).map(([k, v]) => {
+            if ((0, utils_1.isPromiseLike)(v)) {
+                // side-effect
+                this._asyncAttributesPending = true;
+            }
+            return [k, v];
+        });
+        this._rawAttributes = guardedRawAttributes(this._rawAttributes);
+        this._schemaUrl = validateSchemaUrl(options?.schemaUrl);
+    }
+    get asyncAttributesPending() {
+        return this._asyncAttributesPending;
+    }
+    async waitForAsyncAttributes() {
+        if (!this.asyncAttributesPending) {
+            return;
+        }
+        for (let i = 0; i < this._rawAttributes.length; i++) {
+            const [k, v] = this._rawAttributes[i];
+            this._rawAttributes[i] = [k, (0, utils_1.isPromiseLike)(v) ? await v : v];
+        }
+        this._asyncAttributesPending = false;
+    }
+    get attributes() {
+        if (this.asyncAttributesPending) {
+            api_1.diag.error('Accessing resource attributes before async attributes settled');
+        }
+        if (this._memoizedAttributes) {
+            return this._memoizedAttributes;
+        }
+        const attrs = {};
+        for (const [k, v] of this._rawAttributes) {
+            if ((0, utils_1.isPromiseLike)(v)) {
+                api_1.diag.debug(`Unsettled resource attribute ${k} skipped`);
+                continue;
+            }
+            if (v != null) {
+                attrs[k] ??= v;
+            }
+        }
+        // only memoize output if all attributes are settled
+        if (!this._asyncAttributesPending) {
+            this._memoizedAttributes = attrs;
+        }
+        return attrs;
+    }
+    getRawAttributes() {
+        return this._rawAttributes;
+    }
+    get schemaUrl() {
+        return this._schemaUrl;
+    }
+    merge(resource) {
+        if (resource == null)
+            return this;
+        // Order is important
+        // Spec states incoming attributes override existing attributes
+        const mergedSchemaUrl = mergeSchemaUrl(this, resource);
+        const mergedOptions = mergedSchemaUrl
+            ? { schemaUrl: mergedSchemaUrl }
+            : undefined;
+        return ResourceImpl.FromAttributeList([...resource.getRawAttributes(), ...this.getRawAttributes()], mergedOptions);
+    }
+}
+function resourceFromAttributes(attributes, options) {
+    return ResourceImpl.FromAttributeList(Object.entries(attributes), options);
+}
+exports.resourceFromAttributes = resourceFromAttributes;
+function resourceFromDetectedResource(detectedResource, options) {
+    return new ResourceImpl(detectedResource, options);
+}
+exports.resourceFromDetectedResource = resourceFromDetectedResource;
+function emptyResource() {
+    return resourceFromAttributes({});
+}
+exports.emptyResource = emptyResource;
+function defaultResource() {
+    return resourceFromAttributes({
+        [semantic_conventions_1.ATTR_SERVICE_NAME]: (0, default_service_name_1.defaultServiceName)(),
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE],
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME],
+        [semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION]: core_1.SDK_INFO[semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION],
+    });
+}
+exports.defaultResource = defaultResource;
+function guardedRawAttributes(attributes) {
+    return attributes.map(([k, v]) => {
+        if ((0, utils_1.isPromiseLike)(v)) {
+            return [
+                k,
+                v.catch(err => {
+                    api_1.diag.debug('promise rejection for resource attribute: %s - %s', k, err);
+                    return undefined;
+                }),
+            ];
+        }
+        return [k, v];
+    });
+}
+function validateSchemaUrl(schemaUrl) {
+    if (typeof schemaUrl === 'string' || schemaUrl === undefined) {
+        return schemaUrl;
+    }
+    api_1.diag.warn('Schema URL must be string or undefined, got %s. Schema URL will be ignored.', schemaUrl);
+    return undefined;
+}
+function mergeSchemaUrl(old, updating) {
+    const oldSchemaUrl = old?.schemaUrl;
+    const updatingSchemaUrl = updating?.schemaUrl;
+    const isOldEmpty = oldSchemaUrl === undefined || oldSchemaUrl === '';
+    const isUpdatingEmpty = updatingSchemaUrl === undefined || updatingSchemaUrl === '';
+    if (isOldEmpty) {
+        return updatingSchemaUrl;
+    }
+    if (isUpdatingEmpty) {
+        return oldSchemaUrl;
+    }
+    if (oldSchemaUrl === updatingSchemaUrl) {
+        return oldSchemaUrl;
+    }
+    api_1.diag.warn('Schema URL merge conflict: old resource has "%s", updating resource has "%s". Resulting resource will have undefined Schema URL.', oldSchemaUrl, updatingSchemaUrl);
+    return undefined;
+}
+//# sourceMappingURL=ResourceImpl.js.map
+
+/***/ }),
+
+/***/ 90866:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports._clearDefaultServiceNameCache = exports.defaultServiceName = void 0;
+let serviceName;
+/**
+ * Returns the default service name for OpenTelemetry resources.
+ * In Node.js environments, returns "unknown_service:<process.argv0>".
+ * In browser/edge environments, returns "unknown_service".
+ */
+function defaultServiceName() {
+    if (serviceName === undefined) {
+        try {
+            const argv0 = globalThis.process.argv0;
+            serviceName = argv0 ? `unknown_service:${argv0}` : 'unknown_service';
+        }
+        catch {
+            serviceName = 'unknown_service';
+        }
+    }
+    return serviceName;
+}
+exports.defaultServiceName = defaultServiceName;
+/** @internal For testing purposes only */
+function _clearDefaultServiceNameCache() {
+    serviceName = undefined;
+}
+exports._clearDefaultServiceNameCache = _clearDefaultServiceNameCache;
+//# sourceMappingURL=default-service-name.js.map
+
+/***/ }),
+
+/***/ 27772:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.detectResources = void 0;
+const api_1 = __nccwpck_require__(63914);
+const ResourceImpl_1 = __nccwpck_require__(48541);
+/**
+ * Runs all resource detectors and returns the results merged into a single Resource.
+ *
+ * @param config Configuration for resource detection
+ */
+const detectResources = (config = {}) => {
+    const resources = (config.detectors || []).map(d => {
+        try {
+            const resource = (0, ResourceImpl_1.resourceFromDetectedResource)(d.detect(config));
+            api_1.diag.debug(`${d.constructor.name} found resource.`, resource);
+            return resource;
+        }
+        catch (e) {
+            api_1.diag.debug(`${d.constructor.name} failed: ${e.message}`);
+            return (0, ResourceImpl_1.emptyResource)();
+        }
+    });
+    return resources.reduce((acc, resource) => acc.merge(resource), (0, ResourceImpl_1.emptyResource)());
+};
+exports.detectResources = detectResources;
+//# sourceMappingURL=detect-resources.js.map
+
+/***/ }),
+
+/***/ 89302:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.envDetector = void 0;
+const api_1 = __nccwpck_require__(63914);
+const semantic_conventions_1 = __nccwpck_require__(13695);
+const core_1 = __nccwpck_require__(24637);
+/**
+ * EnvDetector can be used to detect the presence of and create a Resource
+ * from the OTEL_RESOURCE_ATTRIBUTES environment variable.
+ */
+class EnvDetector {
+    // Type, attribute keys, and attribute values should not exceed 256 characters.
+    _MAX_LENGTH = 255;
+    // OTEL_RESOURCE_ATTRIBUTES is a comma-separated list of attributes.
+    _COMMA_SEPARATOR = ',';
+    // OTEL_RESOURCE_ATTRIBUTES contains key value pair separated by '='.
+    _LABEL_KEY_VALUE_SPLITTER = '=';
+    /**
+     * Returns a {@link Resource} populated with attributes from the
+     * OTEL_RESOURCE_ATTRIBUTES environment variable. Note this is an async
+     * function to conform to the Detector interface.
+     *
+     * @param config The resource detection config
+     */
+    detect(_config) {
+        const attributes = {};
+        const rawAttributes = (0, core_1.getStringFromEnv)('OTEL_RESOURCE_ATTRIBUTES');
+        const serviceName = (0, core_1.getStringFromEnv)('OTEL_SERVICE_NAME');
+        if (rawAttributes) {
+            try {
+                const parsedAttributes = this._parseResourceAttributes(rawAttributes);
+                Object.assign(attributes, parsedAttributes);
+            }
+            catch (e) {
+                api_1.diag.debug(`EnvDetector failed: ${e instanceof Error ? e.message : e}`);
+            }
+        }
+        if (serviceName) {
+            attributes[semantic_conventions_1.ATTR_SERVICE_NAME] = serviceName;
+        }
+        return { attributes };
+    }
+    /**
+     * Creates an attribute map from the OTEL_RESOURCE_ATTRIBUTES environment
+     * variable.
+     *
+     * OTEL_RESOURCE_ATTRIBUTES: A comma-separated list of attributes in the
+     * format "key1=value1,key2=value2". The ',' and '=' characters in keys
+     * and values MUST be percent-encoded. Other characters MAY be percent-encoded.
+     *
+     * Per the spec, on any error (e.g., decoding failure), the entire environment
+     * variable value is discarded.
+     *
+     * @param rawEnvAttributes The resource attributes as a comma-separated list
+     * of key/value pairs.
+     * @returns The parsed resource attributes.
+     * @throws Error if parsing fails (caller handles by discarding all attributes)
+     */
+    _parseResourceAttributes(rawEnvAttributes) {
+        if (!rawEnvAttributes)
+            return {};
+        const attributes = {};
+        const rawAttributes = rawEnvAttributes
+            .split(this._COMMA_SEPARATOR)
+            .filter(attr => attr.trim() !== ''); // Filter out empty entries
+        for (const rawAttribute of rawAttributes) {
+            const keyValuePair = rawAttribute.split(this._LABEL_KEY_VALUE_SPLITTER);
+            // Per spec: ',' and '=' MUST be percent-encoded in keys and values.
+            // If we get != 2 parts, there's an unencoded '=' which is an error.
+            if (keyValuePair.length !== 2) {
+                throw new Error(`Invalid format for OTEL_RESOURCE_ATTRIBUTES: "${rawAttribute}". ` +
+                    "Expected format: key=value. The ',' and '=' characters must be percent-encoded in keys and values.");
+            }
+            const [rawKey, rawValue] = keyValuePair;
+            const key = rawKey.trim();
+            const value = rawValue.trim();
+            if (key.length === 0) {
+                throw new Error(`Invalid OTEL_RESOURCE_ATTRIBUTES: empty attribute key in "${rawAttribute}".`);
+            }
+            let decodedKey;
+            let decodedValue;
+            try {
+                decodedKey = decodeURIComponent(key);
+                decodedValue = decodeURIComponent(value);
+            }
+            catch (e) {
+                throw new Error(`Failed to percent-decode OTEL_RESOURCE_ATTRIBUTES entry "${rawAttribute}": ${e instanceof Error ? e.message : e}`, { cause: e });
+            }
+            if (decodedKey.length > this._MAX_LENGTH) {
+                throw new Error(`Attribute key exceeds the maximum length of ${this._MAX_LENGTH} characters: "${decodedKey}".`);
+            }
+            if (decodedValue.length > this._MAX_LENGTH) {
+                throw new Error(`Attribute value exceeds the maximum length of ${this._MAX_LENGTH} characters for key "${decodedKey}".`);
+            }
+            attributes[decodedKey] = decodedValue;
+        }
+        return attributes;
+    }
+}
+exports.envDetector = new EnvDetector();
+//# sourceMappingURL=EnvDetector.js.map
+
+/***/ }),
+
+/***/ 16793:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.noopDetector = exports.NoopDetector = void 0;
+class NoopDetector {
+    detect() {
+        return {
+            attributes: {},
+        };
+    }
+}
+exports.NoopDetector = NoopDetector;
+exports.noopDetector = new NoopDetector();
+//# sourceMappingURL=NoopDetector.js.map
+
+/***/ }),
+
+/***/ 75699:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.noopDetector = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = void 0;
+var EnvDetector_1 = __nccwpck_require__(89302);
+Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return EnvDetector_1.envDetector; } }));
+var platform_1 = __nccwpck_require__(91903);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return platform_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return platform_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return platform_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return platform_1.serviceInstanceIdDetector; } }));
+var NoopDetector_1 = __nccwpck_require__(16793);
+Object.defineProperty(exports, "noopDetector", ({ enumerable: true, get: function () { return NoopDetector_1.noopDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 91903:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+var node_1 = __nccwpck_require__(48136);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return node_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return node_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return node_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return node_1.serviceInstanceIdDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 54478:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.hostDetector = void 0;
+const semconv_1 = __nccwpck_require__(44478);
+const os_1 = __nccwpck_require__(70857);
+const getMachineId_1 = __nccwpck_require__(31742);
+const utils_1 = __nccwpck_require__(15569);
+/**
+ * HostDetector detects the resources related to the host current process is
+ * running on. Currently only non-cloud-based attributes are included.
+ */
+class HostDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_HOST_NAME]: (0, os_1.hostname)(),
+            [semconv_1.ATTR_HOST_ARCH]: (0, utils_1.normalizeArch)((0, os_1.arch)()),
+            [semconv_1.ATTR_HOST_ID]: (0, getMachineId_1.getMachineId)(),
+        };
+        return { attributes };
+    }
+}
+exports.hostDetector = new HostDetector();
+//# sourceMappingURL=HostDetector.js.map
+
+/***/ }),
+
+/***/ 7518:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.osDetector = void 0;
+const semconv_1 = __nccwpck_require__(44478);
+const os_1 = __nccwpck_require__(70857);
+const utils_1 = __nccwpck_require__(15569);
+/**
+ * OSDetector detects the resources related to the operating system (OS) on
+ * which the process represented by this resource is running.
+ */
+class OSDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_OS_TYPE]: (0, utils_1.normalizeType)((0, os_1.platform)()),
+            [semconv_1.ATTR_OS_VERSION]: (0, os_1.release)(),
+        };
+        return { attributes };
+    }
+}
+exports.osDetector = new OSDetector();
+//# sourceMappingURL=OSDetector.js.map
+
+/***/ }),
+
+/***/ 88019:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.processDetector = void 0;
+const api_1 = __nccwpck_require__(63914);
+const semconv_1 = __nccwpck_require__(44478);
+const os = __nccwpck_require__(70857);
+/**
+ * ProcessDetector will be used to detect the resources related current process running
+ * and being instrumented from the NodeJS Process module.
+ */
+class ProcessDetector {
+    detect(_config) {
+        const attributes = {
+            [semconv_1.ATTR_PROCESS_PID]: process.pid,
+            [semconv_1.ATTR_PROCESS_EXECUTABLE_NAME]: process.title,
+            [semconv_1.ATTR_PROCESS_EXECUTABLE_PATH]: process.execPath,
+            [semconv_1.ATTR_PROCESS_COMMAND_ARGS]: [
+                process.argv[0],
+                ...process.execArgv,
+                ...process.argv.slice(1),
+            ],
+            [semconv_1.ATTR_PROCESS_RUNTIME_VERSION]: process.versions.node,
+            [semconv_1.ATTR_PROCESS_RUNTIME_NAME]: 'nodejs',
+            [semconv_1.ATTR_PROCESS_RUNTIME_DESCRIPTION]: 'Node.js',
+        };
+        if (process.argv.length > 1) {
+            attributes[semconv_1.ATTR_PROCESS_COMMAND] = process.argv[1];
+        }
+        try {
+            const userInfo = os.userInfo();
+            attributes[semconv_1.ATTR_PROCESS_OWNER] = userInfo.username;
+        }
+        catch (e) {
+            api_1.diag.debug(`error obtaining process owner: ${e}`);
+        }
+        return { attributes };
+    }
+}
+exports.processDetector = new ProcessDetector();
+//# sourceMappingURL=ProcessDetector.js.map
+
+/***/ }),
+
+/***/ 67035:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = void 0;
+const semconv_1 = __nccwpck_require__(44478);
+const crypto_1 = __nccwpck_require__(76982);
+/**
+ * ServiceInstanceIdDetector detects the resources related to the service instance ID.
+ */
+class ServiceInstanceIdDetector {
+    // Multiple calls to ServiceInstanceIdDetector return the same ID.
+    _serviceInstanceId;
+    detect(_config) {
+        if (!this._serviceInstanceId) {
+            this._serviceInstanceId = (0, crypto_1.randomUUID)();
+        }
+        return {
+            attributes: {
+                [semconv_1.ATTR_SERVICE_INSTANCE_ID]: this._serviceInstanceId,
+            },
+        };
+    }
+}
+/**
+ * @experimental
+ */
+exports.serviceInstanceIdDetector = new ServiceInstanceIdDetector();
+//# sourceMappingURL=ServiceInstanceIdDetector.js.map
+
+/***/ }),
+
+/***/ 48136:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
+var HostDetector_1 = __nccwpck_require__(54478);
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return HostDetector_1.hostDetector; } }));
+var OSDetector_1 = __nccwpck_require__(7518);
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return OSDetector_1.osDetector; } }));
+var ProcessDetector_1 = __nccwpck_require__(88019);
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return ProcessDetector_1.processDetector; } }));
+var ServiceInstanceIdDetector_1 = __nccwpck_require__(67035);
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return ServiceInstanceIdDetector_1.serviceInstanceIdDetector; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 31742:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getMachineId = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const process = __nccwpck_require__(932);
+let getMachineIdImpl;
+async function getMachineId() {
+    if (!getMachineIdImpl) {
+        switch (process.platform) {
+            case 'darwin':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 196).then(__nccwpck_require__.bind(__nccwpck_require__, 91196)))
+                    .getMachineId;
+                break;
+            case 'linux':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 649).then(__nccwpck_require__.bind(__nccwpck_require__, 25649)))
+                    .getMachineId;
+                break;
+            case 'freebsd':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 746).then(__nccwpck_require__.bind(__nccwpck_require__, 52746))).getMachineId;
+                break;
+            case 'win32':
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 33).then(__nccwpck_require__.bind(__nccwpck_require__, 4033))).getMachineId;
+                break;
+            default:
+                getMachineIdImpl = (await __nccwpck_require__.e(/* import() */ 180).then(__nccwpck_require__.bind(__nccwpck_require__, 51180)))
+                    .getMachineId;
+                break;
+        }
+    }
+    return getMachineIdImpl();
+}
+exports.getMachineId = getMachineId;
+//# sourceMappingURL=getMachineId.js.map
+
+/***/ }),
+
+/***/ 15569:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.normalizeType = exports.normalizeArch = void 0;
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+const normalizeArch = (nodeArchString) => {
+    // Maps from https://nodejs.org/api/os.html#osarch to arch values in spec:
+    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/host.md
+    switch (nodeArchString) {
+        case 'arm':
+            return 'arm32';
+        case 'ppc':
+            return 'ppc32';
+        case 'x64':
+            return 'amd64';
+        default:
+            return nodeArchString;
+    }
+};
+exports.normalizeArch = normalizeArch;
+const normalizeType = (nodePlatform) => {
+    // Maps from https://nodejs.org/api/os.html#osplatform to arch values in spec:
+    // https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/resource/semantic_conventions/os.md
+    switch (nodePlatform) {
+        case 'sunos':
+            return 'solaris';
+        case 'win32':
+            return 'windows';
+        default:
+            return nodePlatform;
+    }
+};
+exports.normalizeType = normalizeType;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
+/***/ 63483:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.defaultServiceName = exports.emptyResource = exports.defaultResource = exports.resourceFromAttributes = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = exports.detectResources = void 0;
+var detect_resources_1 = __nccwpck_require__(27772);
+Object.defineProperty(exports, "detectResources", ({ enumerable: true, get: function () { return detect_resources_1.detectResources; } }));
+var detectors_1 = __nccwpck_require__(75699);
+Object.defineProperty(exports, "envDetector", ({ enumerable: true, get: function () { return detectors_1.envDetector; } }));
+Object.defineProperty(exports, "hostDetector", ({ enumerable: true, get: function () { return detectors_1.hostDetector; } }));
+Object.defineProperty(exports, "osDetector", ({ enumerable: true, get: function () { return detectors_1.osDetector; } }));
+Object.defineProperty(exports, "processDetector", ({ enumerable: true, get: function () { return detectors_1.processDetector; } }));
+Object.defineProperty(exports, "serviceInstanceIdDetector", ({ enumerable: true, get: function () { return detectors_1.serviceInstanceIdDetector; } }));
+var ResourceImpl_1 = __nccwpck_require__(48541);
+Object.defineProperty(exports, "resourceFromAttributes", ({ enumerable: true, get: function () { return ResourceImpl_1.resourceFromAttributes; } }));
+Object.defineProperty(exports, "defaultResource", ({ enumerable: true, get: function () { return ResourceImpl_1.defaultResource; } }));
+Object.defineProperty(exports, "emptyResource", ({ enumerable: true, get: function () { return ResourceImpl_1.emptyResource; } }));
+var default_service_name_1 = __nccwpck_require__(90866);
+Object.defineProperty(exports, "defaultServiceName", ({ enumerable: true, get: function () { return default_service_name_1.defaultServiceName; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 44478:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.ATTR_WEBENGINE_VERSION = exports.ATTR_WEBENGINE_NAME = exports.ATTR_WEBENGINE_DESCRIPTION = exports.ATTR_SERVICE_NAMESPACE = exports.ATTR_SERVICE_INSTANCE_ID = exports.ATTR_PROCESS_RUNTIME_VERSION = exports.ATTR_PROCESS_RUNTIME_NAME = exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = exports.ATTR_PROCESS_PID = exports.ATTR_PROCESS_OWNER = exports.ATTR_PROCESS_EXECUTABLE_PATH = exports.ATTR_PROCESS_EXECUTABLE_NAME = exports.ATTR_PROCESS_COMMAND_ARGS = exports.ATTR_PROCESS_COMMAND = exports.ATTR_OS_VERSION = exports.ATTR_OS_TYPE = exports.ATTR_K8S_POD_NAME = exports.ATTR_K8S_NAMESPACE_NAME = exports.ATTR_K8S_DEPLOYMENT_NAME = exports.ATTR_K8S_CLUSTER_NAME = exports.ATTR_HOST_TYPE = exports.ATTR_HOST_NAME = exports.ATTR_HOST_IMAGE_VERSION = exports.ATTR_HOST_IMAGE_NAME = exports.ATTR_HOST_IMAGE_ID = exports.ATTR_HOST_ID = exports.ATTR_HOST_ARCH = exports.ATTR_CONTAINER_NAME = exports.ATTR_CONTAINER_IMAGE_TAGS = exports.ATTR_CONTAINER_IMAGE_NAME = exports.ATTR_CONTAINER_ID = exports.ATTR_CLOUD_REGION = exports.ATTR_CLOUD_PROVIDER = exports.ATTR_CLOUD_AVAILABILITY_ZONE = exports.ATTR_CLOUD_ACCOUNT_ID = void 0;
+/*
+ * This file contains a copy of unstable semantic convention definitions
+ * used by this package.
+ * @see https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions#unstable-semconv
+ */
+/**
+ * The cloud account ID the resource is assigned to.
+ *
+ * @example 111111111111
+ * @example opentelemetry
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_ACCOUNT_ID = 'cloud.account.id';
+/**
+ * Cloud regions often have multiple, isolated locations known as zones to increase availability. Availability zone represents the zone where the resource is running.
+ *
+ * @example us-east-1c
+ *
+ * @note Availability zones are called "zones" on Alibaba Cloud and Google Cloud.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_AVAILABILITY_ZONE = 'cloud.availability_zone';
+/**
+ * Name of the cloud provider.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_PROVIDER = 'cloud.provider';
+/**
+ * The geographical region the resource is running.
+ *
+ * @example us-central1
+ * @example us-east-1
+ *
+ * @note Refer to your provider's docs to see the available regions, for example [Alibaba Cloud regions](https://www.alibabacloud.com/help/doc-detail/40654.htm), [AWS regions](https://aws.amazon.com/about-aws/global-infrastructure/regions_az/), [Azure regions](https://azure.microsoft.com/global-infrastructure/geographies/), [Google Cloud regions](https://cloud.google.com/about/locations), or [Tencent Cloud regions](https://www.tencentcloud.com/document/product/213/6091).
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CLOUD_REGION = 'cloud.region';
+/**
+ * Container ID. Usually a UUID, as for example used to [identify Docker containers](https://docs.docker.com/engine/containers/run/#container-identification). The UUID might be abbreviated.
+ *
+ * @example a3bf90e006b2
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_ID = 'container.id';
+/**
+ * Name of the image the container was built on.
+ *
+ * @example gcr.io/opentelemetry/operator
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_IMAGE_NAME = 'container.image.name';
+/**
+ * Container image tags. An example can be found in [Docker Image Inspect](https://docs.docker.com/engine/api/v1.43/#tag/Image/operation/ImageInspect). Should be only the `<tag>` section of the full name for example from `registry.example.com/my-org/my-image:<tag>`.
+ *
+ * @example ["v1.27.1", "3.5.7-0"]
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_IMAGE_TAGS = 'container.image.tags';
+/**
+ * Container name used by container runtime.
+ *
+ * @example opentelemetry-autoconf
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_CONTAINER_NAME = 'container.name';
+/**
+ * The CPU architecture the host system is running on.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_ARCH = 'host.arch';
+/**
+ * Unique host ID. For Cloud, this must be the instance_id assigned by the cloud provider. For non-containerized systems, this should be the `machine-id`. See the table below for the sources to use to determine the `machine-id` based on operating system.
+ *
+ * @example fdbf79e8af94cb7f9e8df36789187052
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_ID = 'host.id';
+/**
+ * VM image ID or host OS image ID. For Cloud, this value is from the provider.
+ *
+ * @example ami-07b06b442921831e5
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_ID = 'host.image.id';
+/**
+ * Name of the VM image or OS install the host was instantiated from.
+ *
+ * @example infra-ami-eks-worker-node-7d4ec78312
+ * @example CentOS-8-x86_64-1905
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_NAME = 'host.image.name';
+/**
+ * The version string of the VM image or host OS as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
+ *
+ * @example 0.1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_IMAGE_VERSION = 'host.image.version';
+/**
+ * Name of the host. On Unix systems, it may contain what the hostname command returns, or the fully qualified hostname, or another name specified by the user.
+ *
+ * @example opentelemetry-test
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_NAME = 'host.name';
+/**
+ * Type of host. For Cloud, this must be the machine type.
+ *
+ * @example n1-standard-1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_HOST_TYPE = 'host.type';
+/**
+ * The name of the cluster.
+ *
+ * @example opentelemetry-cluster
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_CLUSTER_NAME = 'k8s.cluster.name';
+/**
+ * The name of the Deployment.
+ *
+ * @example opentelemetry
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_DEPLOYMENT_NAME = 'k8s.deployment.name';
+/**
+ * The name of the namespace that the pod is running in.
+ *
+ * @example default
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_NAMESPACE_NAME = 'k8s.namespace.name';
+/**
+ * The name of the Pod.
+ *
+ * @example opentelemetry-pod-autoconf
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_K8S_POD_NAME = 'k8s.pod.name';
+/**
+ * The operating system type.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OS_TYPE = 'os.type';
+/**
+ * The version string of the operating system as defined in [Version Attributes](/docs/resource/README.md#version-attributes).
+ *
+ * @example 14.2.1
+ * @example 18.04.1
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_OS_VERSION = 'os.version';
+/**
+ * The command used to launch the process (i.e. the command name). On Linux based systems, can be set to the zeroth string in `proc/[pid]/cmdline`. On Windows, can be set to the first parameter extracted from `GetCommandLineW`.
+ *
+ * @example cmd/otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_COMMAND = 'process.command';
+/**
+ * All the command arguments (including the command/executable itself) as received by the process. On Linux-based systems (and some other Unixoid systems supporting procfs), can be set according to the list of null-delimited strings extracted from `proc/[pid]/cmdline`. For libc-based executables, this would be the full argv vector passed to `main`.
+ *
+ * @example ["cmd/otecol", "--config=config.yaml"]
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_COMMAND_ARGS = 'process.command_args';
+/**
+ * The name of the process executable. On Linux based systems, this **SHOULD** be set to the base name of the target of `/proc/[pid]/exe`. On Windows, this **SHOULD** be set to the base name of `GetProcessImageFileNameW`.
+ *
+ * @example otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_EXECUTABLE_NAME = 'process.executable.name';
+/**
+ * The full path to the process executable. On Linux based systems, can be set to the target of `proc/[pid]/exe`. On Windows, can be set to the result of `GetProcessImageFileNameW`.
+ *
+ * @example /usr/bin/cmd/otelcol
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_EXECUTABLE_PATH = 'process.executable.path';
+/**
+ * The username of the user that owns the process.
+ *
+ * @example root
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_OWNER = 'process.owner';
+/**
+ * Process identifier (PID).
+ *
+ * @example 1234
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_PID = 'process.pid';
+/**
+ * An additional description about the runtime of the process, for example a specific vendor customization of the runtime environment.
+ *
+ * @example "Eclipse OpenJ9 Eclipse OpenJ9 VM openj9-0.21.0"
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = 'process.runtime.description';
+/**
+ * The name of the runtime of this process.
+ *
+ * @example OpenJDK Runtime Environment
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_NAME = 'process.runtime.name';
+/**
+ * The version of the runtime of this process, as returned by the runtime without modification.
+ *
+ * @example "14.0.2"
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_PROCESS_RUNTIME_VERSION = 'process.runtime.version';
+/**
+ * The string ID of the service instance.
+ *
+ * @example 627cc493-f310-47de-96bd-71410b7dec09
+ *
+ * @note **MUST** be unique for each instance of the same `service.namespace,service.name` pair (in other words
+ * `service.namespace,service.name,service.instance.id` triplet **MUST** be globally unique). The ID helps to
+ * distinguish instances of the same service that exist at the same time (e.g. instances of a horizontally scaled
+ * service).
+ *
+ * Implementations, such as SDKs, are recommended to generate a random Version 1 or Version 4 [RFC
+ * 4122](https://www.ietf.org/rfc/rfc4122.txt) UUID, but are free to use an inherent unique ID as the source of
+ * this value if stability is desirable. In that case, the ID **SHOULD** be used as source of a UUID Version 5 and
+ * **SHOULD** use the following UUID as the namespace: `4d63009a-8d0f-11ee-aad7-4c796ed8e320`.
+ *
+ * UUIDs are typically recommended, as only an opaque value for the purposes of identifying a service instance is
+ * needed. Similar to what can be seen in the man page for the
+ * [`/etc/machine-id`](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html) file, the underlying
+ * data, such as pod name and namespace should be treated as confidential, being the user's choice to expose it
+ * or not via another resource attribute.
+ *
+ * For applications running behind an application server (like unicorn), we do not recommend using one identifier
+ * for all processes participating in the application. Instead, it's recommended each division (e.g. a worker
+ * thread in unicorn) to have its own instance.id.
+ *
+ * It's not recommended for a Collector to set `service.instance.id` if it can't unambiguously determine the
+ * service instance that is generating that telemetry. For instance, creating an UUID based on `pod.name` will
+ * likely be wrong, as the Collector might not know from which container within that pod the telemetry originated.
+ * However, Collectors can set the `service.instance.id` if they can unambiguously determine the service instance
+ * for that telemetry. This is typically the case for scraping receivers, as they know the target address and
+ * port.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_SERVICE_INSTANCE_ID = 'service.instance.id';
+/**
+ * A namespace for `service.name`.
+ *
+ * @example Shop
+ *
+ * @note A string value having a meaning that helps to distinguish a group of services, for example the team name that owns a group of services. `service.name` is expected to be unique within the same namespace. If `service.namespace` is not specified in the Resource then `service.name` is expected to be unique for all services that have no explicit namespace defined (so the empty/unspecified namespace is simply one more valid namespace). Zero-length namespace string is assumed equal to unspecified namespace.
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_SERVICE_NAMESPACE = 'service.namespace';
+/**
+ * Additional description of the web engine (e.g. detailed version and edition information).
+ *
+ * @example WildFly Full 21.0.0.Final (WildFly Core 13.0.1.Final) - 2.2.2.Final
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_DESCRIPTION = 'webengine.description';
+/**
+ * The name of the web engine.
+ *
+ * @example WildFly
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_NAME = 'webengine.name';
+/**
+ * The version of the web engine.
+ *
+ * @example 21.0.0
+ *
+ * @experimental This attribute is experimental and is subject to breaking changes in minor releases of `@opentelemetry/semantic-conventions`.
+ */
+exports.ATTR_WEBENGINE_VERSION = 'webengine.version';
+//# sourceMappingURL=semconv.js.map
+
+/***/ }),
+
+/***/ 6598:
+/***/ ((__unused_webpack_module, exports) => {
+
+
+/*
+ * Copyright The OpenTelemetry Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isPromiseLike = void 0;
+const isPromiseLike = (val) => {
+    return (val !== null &&
+        typeof val === 'object' &&
+        typeof val.then === 'function');
+};
+exports.isPromiseLike = isPromiseLike;
+//# sourceMappingURL=utils.js.map
 
 /***/ }),
 
@@ -85626,8 +86673,569 @@ const createTrace = async (results) => {
 ;// CONCATENATED MODULE: ./src/traces/index.ts
 
 
-// EXTERNAL MODULE: ./node_modules/@opentelemetry/resources/build/src/index.js
-var build_src = __nccwpck_require__(75647);
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/dist/utils.mjs
+//#region src/utils.ts
+const isPromiseLike = (val) => {
+	return val !== null && typeof val === "object" && typeof val.then === "function";
+};
+//#endregion
+
+
+//# sourceMappingURL=utils.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/node_modules/@opentelemetry/core/dist/common/attributes.mjs
+
+//#region src/common/attributes.ts
+let AddAttributeDecision = /* @__PURE__ */ function(AddAttributeDecision) {
+	AddAttributeDecision[AddAttributeDecision["DROP_UNDEFINED"] = 0] = "DROP_UNDEFINED";
+	AddAttributeDecision[AddAttributeDecision["DROP_INVALID"] = 1] = "DROP_INVALID";
+	AddAttributeDecision[AddAttributeDecision["DROP_LIMIT_REACHED"] = 2] = "DROP_LIMIT_REACHED";
+	AddAttributeDecision[AddAttributeDecision["ADD_NEW"] = 3] = "ADD_NEW";
+	AddAttributeDecision[AddAttributeDecision["ADD_OVERWRITE_EXISTING"] = 4] = "ADD_OVERWRITE_EXISTING";
+	return AddAttributeDecision;
+}({});
+const DEFAULT_ATTRIBUTE_LIMITS = {
+	attributeCountLimit: 128,
+	attributeValueLengthLimit: Infinity
+};
+/**
+* Maybe add the `key`/`val` attribute to the given `attributes`.
+* - "Maybe" because this ensures the `key` is valid (the string is not empty),
+*   the `val` is an accepted spec AnyValue type (see `isAnyValue` below),
+*   and the attribute does not need to be dropped because of a count limit.
+*   Note that the TypeScript `AnyValue` type is *looser* than the spec
+*   `AnyValue`.
+* - This also applies attribute count and value length limits.
+* - This returns an `AddAttributeDecision` enum value indicating whether,
+*   why, and how the attribute was added. This can be relevant for the
+*   caller updating metrics (e.g. `droppedAttributesCount`).
+*/
+function maybeAddAttribute(opts) {
+	return maybeAddAttributeInternal(opts, isAnyValue);
+}
+/**
+* A version of `maybeAddAttribute` that limits allowed attribute value
+* types to "simple" types (`SimpleAttributeValue`).
+*/
+function maybeAddSimpleAttribute(opts) {
+	return maybeAddAttributeInternal(opts, isSimpleAttributeValue);
+}
+function maybeAddAttributeInternal(opts, isValidValue) {
+	if (opts.value === void 0) return 0;
+	if (opts.key.length === 0) {
+		diag.warn(`Invalid attribute key: ${opts.key}`);
+		return 1;
+	}
+	const isNewKey = !Object.hasOwn(opts.attributes, opts.key);
+	if (isNewKey && opts.currentAttributesCount >= opts.limits.attributeCountLimit) return 2;
+	if (!isValidValue(opts.value)) {
+		diag.warn(`Invalid attribute value set for key: ${opts.key}`);
+		return 1;
+	}
+	let attributeValueLengthLimit = opts.limits.attributeValueLengthLimit;
+	if (attributeValueLengthLimit <= 0) {
+		diag.warn(`Invalid attributeValueLengthLimit: must be positive, got ${attributeValueLengthLimit} (ignoring)`);
+		attributeValueLengthLimit = Infinity;
+	}
+	opts.attributes[opts.key] = copyAndTruncAnyValue(opts.value, attributeValueLengthLimit);
+	if (isNewKey) return 3;
+	return 4;
+}
+/**
+* Clean a given set of attributes.
+* - `undefined` values, at the top-level and properties of nested objects,
+*   are silently dropped
+* - invalid attribute value types are removed, with a warning
+* - attribute count and value length *limits* are applied
+*
+* The call signature is meant to make it ergonomic for creating SDK things
+* that take `attributes` and `droppedAttributesCount` arguments, e.g.:
+*    this.links({
+*      context: opts.context,
+*      ...cleanAttributes(opts.attributes, attributeLimits)
+*    });
+*
+* If the given `inAttributes` is undefined, then the properties in the
+* return value will be undefined.
+*/
+function cleanAttributes(inAttributes, limits) {
+	return cleanAttributesInternal(inAttributes, limits, isAnyValue);
+}
+/**
+* A version of `cleanAttributes` that limits allowed attribute value types to
+* "simple" types (`SimpleAttributeValue`).
+*/
+function cleanSimpleAttributes(inAttributes, limits) {
+	return cleanAttributesInternal(inAttributes, limits, isSimpleAttributeValue);
+}
+function cleanAttributesInternal(inAttributes, limits, isValidValue) {
+	if (typeof inAttributes !== "object" || inAttributes == null) return {};
+	const attributes = {};
+	let droppedAttributesCount = 0;
+	let attributeValueLengthLimit = limits.attributeValueLengthLimit;
+	if (attributeValueLengthLimit <= 0) {
+		diag.warn(`Invalid attributeValueLengthLimit: must be positive, got ${attributeValueLengthLimit} (ignoring)`);
+		attributeValueLengthLimit = Infinity;
+	}
+	let count = 0;
+	for (const [key, val] of Object.entries(inAttributes)) {
+		if (val === void 0) continue;
+		if (count >= limits.attributeCountLimit) {
+			droppedAttributesCount++;
+			continue;
+		}
+		if (key.length === 0) {
+			diag.warn(`Invalid attribute key: ${key}`);
+			droppedAttributesCount++;
+			continue;
+		}
+		if (!isValidValue(val)) {
+			diag.warn(`Invalid attribute value set for key: ${key}`);
+			droppedAttributesCount++;
+			continue;
+		}
+		attributes[key] = copyAndTruncAnyValue(val, attributeValueLengthLimit);
+		count++;
+	}
+	return {
+		attributes,
+		droppedAttributesCount
+	};
+}
+/**
+* Returns true iff the given value is a supported AnyValue per
+* https://opentelemetry.io/docs/specs/otel/common/#anyvalue
+*
+* - Primitives/scalars: string, boolean, number
+*   (Note that this *excludes* BigInt and Symbol)
+* - Byte arrays (Uint8Array, Buffer)
+* - Arrays of AnyValue (heterogeneous arrays allowed)
+* - Maps from string to AnyValue (nested objects)
+* - Empty values (null)
+*
+* Notes:
+* - `undefined` is *not* considered an AnyValue.
+*
+* @param val
+* @returns true if the value is a valid AnyValue, false otherwise
+*/
+function isAnyValue(val) {
+	return isAnyValueInternal(val, /* @__PURE__ */ new WeakSet());
+}
+function isAnyValueInternal(val, visited) {
+	switch (typeof val) {
+		case "undefined":
+		case "bigint":
+		case "symbol":
+		case "function": return false;
+		case "string":
+		case "number":
+		case "boolean": return true;
+		case "object": break;
+		default: return false;
+	}
+	if (val === null) return true;
+	if (val instanceof Uint8Array) return true;
+	if (visited.has(val)) return false;
+	visited.add(val);
+	if (Array.isArray(val)) {
+		for (const item of val) if (item !== void 0 && !isAnyValueInternal(item, visited)) return false;
+		return true;
+	}
+	const obj = val;
+	if (obj.constructor !== Object && obj.constructor !== void 0) return false;
+	for (const k of Object.keys(obj)) {
+		const v = obj[k];
+		if (v !== void 0 && !isAnyValueInternal(v, visited)) return false;
+	}
+	return true;
+}
+/**
+* Attribute value length limiting/truncation per:
+* https://opentelemetry.io/docs/specs/otel/common/#attribute-limits
+*
+* For arrays and objects, this also returns a deep copy to avoid mutating data
+* passed in by calling code.
+*
+* @param {AnyValue} val - The attribute value. We are assuming this has
+*    already been guarded by `isAnyValue`. This filters out non-plain objects,
+*    like RegExp & Date, and circular references.
+*/
+function copyAndTruncAnyValue(val, limit) {
+	switch (typeof val) {
+		case "number":
+		case "boolean":
+		case "undefined":
+		case "bigint":
+		case "symbol":
+		case "function": return val;
+		case "string": if (val.length <= limit) return val;
+		else return val.substring(0, limit);
+		case "object": break;
+		default: return val;
+	}
+	if (val === null) return val;
+	if (val instanceof Uint8Array) {
+		if (val.length <= limit) return val;
+		else return val.slice(0, limit);
+	}
+	if (Array.isArray(val)) return val.map((elem) => copyAndTruncAnyValue(elem, limit));
+	const truncObj = {};
+	const obj = val;
+	for (const k of Object.keys(obj)) if (obj[k] !== void 0) truncObj[k] = copyAndTruncAnyValue(obj[k], limit);
+	return truncObj;
+}
+/**
+* Clean the given attributes to just those with "simple" attribute types.
+* This remains for backwards compatibility with 2.x.
+*
+* Changes to previous behavior:
+* - a default attribute count limit of 128 is applied
+* - nullish values (except in arrays) are removed
+*
+* @deprecated Use `cleanAttributes` or `cleanSimpleAttributes`.
+*/
+function sanitizeAttributes(inAttributes) {
+	const { attributes } = cleanSimpleAttributes(inAttributes, DEFAULT_ATTRIBUTE_LIMITS);
+	return attributes ?? {};
+}
+/**
+* Return true if the given attribute value is a "simple" attribute value type.
+*
+* Changes to previous behavior: nullish values now return *false*.
+*
+* @deprecated use `isAnyValue`, or `isSimpleAttributeValue`.
+*/
+const isAttributeValue = (/* unused pure expression or super */ null && (isSimpleAttributeValue));
+function isSimpleAttributeValue(val) {
+	if (Array.isArray(val)) return isHomogeneousAttributeValueArray(val);
+	return isValidPrimitiveAttributeValueType(typeof val);
+}
+function isHomogeneousAttributeValueArray(arr) {
+	let type;
+	for (const element of arr) {
+		if (element == null) continue;
+		const elementType = typeof element;
+		if (elementType === type) continue;
+		if (!type) {
+			if (isValidPrimitiveAttributeValueType(elementType)) {
+				type = elementType;
+				continue;
+			}
+			return false;
+		}
+		return false;
+	}
+	return true;
+}
+function isValidPrimitiveAttributeValueType(valType) {
+	switch (valType) {
+		case "number":
+		case "boolean":
+		case "string": return true;
+	}
+	return false;
+}
+//#endregion
+
+
+//# sourceMappingURL=attributes.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/dist/ResourceImpl.mjs
+
+
+
+
+
+//#region src/ResourceImpl.ts
+var ResourceImpl = class ResourceImpl {
+	_rawAttributes;
+	_asyncAttributesPending = false;
+	_schemaUrl;
+	_memoizedAttributes;
+	static FromAttributeList(attributes, options) {
+		const res = new ResourceImpl({}, options);
+		res._rawAttributes = guardedRawAttributes(attributes);
+		res._asyncAttributesPending = attributes.filter(([_, val]) => isPromiseLike(val)).length > 0;
+		return res;
+	}
+	constructor(resource, options) {
+		const attributes = resource.attributes ?? {};
+		this._rawAttributes = Object.entries(attributes).map(([k, v]) => {
+			if (isPromiseLike(v)) this._asyncAttributesPending = true;
+			return [k, v];
+		});
+		this._rawAttributes = guardedRawAttributes(this._rawAttributes);
+		this._schemaUrl = validateSchemaUrl(options?.schemaUrl);
+	}
+	get asyncAttributesPending() {
+		return this._asyncAttributesPending;
+	}
+	async waitForAsyncAttributes() {
+		if (!this.asyncAttributesPending) return;
+		for (let i = 0; i < this._rawAttributes.length; i++) {
+			const [k, v] = this._rawAttributes[i];
+			this._rawAttributes[i] = [k, isPromiseLike(v) ? await v : v];
+		}
+		this._asyncAttributesPending = false;
+	}
+	get attributes() {
+		if (this.asyncAttributesPending) src.diag.error("Accessing resource attributes before async attributes settled");
+		if (this._memoizedAttributes) return this._memoizedAttributes;
+		const attrs = {};
+		for (const [k, v] of this._rawAttributes) {
+			if (isPromiseLike(v)) {
+				src.diag.debug(`Unsettled resource attribute ${k} skipped`);
+				continue;
+			}
+			if (Object.hasOwn(attrs, k)) {} else if (k.length === 0) src.diag.warn("dropping invalid resource attribute key: <empty string>");
+			else if (!isSimpleAttributeValue(v)) src.diag.warn(`dropping invalid resource attribute value for key "${k}"`);
+			else attrs[k] = v;
+		}
+		if (!this._asyncAttributesPending) this._memoizedAttributes = attrs;
+		return attrs;
+	}
+	getRawAttributes() {
+		return this._rawAttributes;
+	}
+	get schemaUrl() {
+		return this._schemaUrl;
+	}
+	merge(resource) {
+		if (resource == null) return this;
+		const mergedSchemaUrl = mergeSchemaUrl(this, resource);
+		const mergedOptions = mergedSchemaUrl ? { schemaUrl: mergedSchemaUrl } : void 0;
+		return ResourceImpl.FromAttributeList([...resource.getRawAttributes(), ...this.getRawAttributes()], mergedOptions);
+	}
+};
+/**
+* Create a `Resource` from the given attributes object.
+*
+* Only *simple* attributes are supported: string, bool, number, and homogeneous
+* arrays of these three scalar types. Complex attribute values will be
+* dropped with a warning. (See OTEP 4485.)
+*/
+function resourceFromAttributes(attributes, options) {
+	return ResourceImpl.FromAttributeList(Object.entries(attributes), options);
+}
+function resourceFromDetectedResource(detectedResource, options) {
+	return new ResourceImpl(detectedResource, options);
+}
+function emptyResource() {
+	return resourceFromAttributes({});
+}
+function defaultResource() {
+	return resourceFromAttributes({
+		[ATTR_SERVICE_NAME]: defaultServiceName(),
+		[ATTR_TELEMETRY_SDK_LANGUAGE]: SDK_INFO[ATTR_TELEMETRY_SDK_LANGUAGE],
+		[ATTR_TELEMETRY_SDK_NAME]: SDK_INFO[ATTR_TELEMETRY_SDK_NAME],
+		[ATTR_TELEMETRY_SDK_VERSION]: SDK_INFO[ATTR_TELEMETRY_SDK_VERSION]
+	});
+}
+function guardedRawAttributes(attributes) {
+	return attributes.map(([k, v]) => {
+		if (isPromiseLike(v)) return [k, v.then((val) => val, (err) => {
+			src.diag.debug("promise rejection for resource attribute: %s - %s", k, err);
+		})];
+		return [k, v];
+	});
+}
+function validateSchemaUrl(schemaUrl) {
+	if (typeof schemaUrl === "string" || schemaUrl === void 0) return schemaUrl;
+	src.diag.warn("Schema URL must be string or undefined, got %s. Schema URL will be ignored.", schemaUrl);
+}
+function mergeSchemaUrl(old, updating) {
+	const oldSchemaUrl = old?.schemaUrl;
+	const updatingSchemaUrl = updating?.schemaUrl;
+	const isOldEmpty = oldSchemaUrl === void 0 || oldSchemaUrl === "";
+	const isUpdatingEmpty = updatingSchemaUrl === void 0 || updatingSchemaUrl === "";
+	if (isOldEmpty) return updatingSchemaUrl;
+	if (isUpdatingEmpty) return oldSchemaUrl;
+	if (oldSchemaUrl === updatingSchemaUrl) return oldSchemaUrl;
+	src.diag.warn("Schema URL merge conflict: old resource has \"%s\", updating resource has \"%s\". Resulting resource will have undefined Schema URL.", oldSchemaUrl, updatingSchemaUrl);
+}
+//#endregion
+
+
+//# sourceMappingURL=ResourceImpl.mjs.map
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/dist/detect-resources.mjs
+
+
+//#region src/detect-resources.ts
+/**
+* Runs all resource detectors and returns the results merged into a single Resource.
+*
+* @param config Configuration for resource detection
+*/
+const detectResources = (config = {}) => {
+	return (config.detectors || []).map((d) => {
+		try {
+			const resource = resourceFromDetectedResource(d.detect(config));
+			src.diag.debug(`${d.constructor.name} found resource.`, resource);
+			return resource;
+		} catch (e) {
+			src.diag.debug(`${d.constructor.name} failed: ${e.message}`);
+			return emptyResource();
+		}
+	}).reduce((acc, resource) => acc.merge(resource), emptyResource());
+};
+//#endregion
+
+
+//# sourceMappingURL=detect-resources.mjs.map
+// EXTERNAL MODULE: external "util"
+var external_util_ = __nccwpck_require__(39023);
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/node_modules/@opentelemetry/core/dist/platform/node/environment.mjs
+
+
+//#region src/platform/node/environment.ts
+/**
+* Retrieves a number from an environment variable.
+* - Returns `undefined` if the environment variable is empty, unset, contains only whitespace, or is not a number.
+* - Returns a number in all other cases.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {number | undefined} - The number value or `undefined`.
+*/
+function getNumberFromEnv(key) {
+	const raw = process.env[key];
+	if (raw == null || raw.trim() === "") return;
+	const value = Number(raw);
+	if (isNaN(value)) {
+		diag.warn(`Unknown value ${inspect(raw)} for ${key}, expected a number, using defaults`);
+		return;
+	}
+	return value;
+}
+/**
+* Retrieves a string from an environment variable.
+* - Returns `undefined` if the environment variable is empty, unset, or contains only whitespace.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {string | undefined} - The string value or `undefined`.
+*/
+function getStringFromEnv(key) {
+	const raw = process.env[key];
+	if (raw == null || raw.trim() === "") return;
+	return raw;
+}
+/**
+* Retrieves a boolean value from an environment variable.
+* - Trims leading and trailing whitespace and ignores casing.
+* - Returns `false` if the environment variable is empty, unset, or contains only whitespace.
+* - Returns `false` for strings that cannot be mapped to a boolean.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {boolean} - The boolean value or `false` if the environment variable is unset empty, unset, or contains only whitespace.
+*/
+function getBooleanFromEnv(key) {
+	const raw = process.env[key]?.trim().toLowerCase();
+	if (raw == null || raw === "") return false;
+	if (raw === "true") return true;
+	else if (raw === "false") return false;
+	else {
+		diag.warn(`Unknown value ${inspect(raw)} for ${key}, expected 'true' or 'false', falling back to 'false' (default)`);
+		return false;
+	}
+}
+/**
+* Retrieves a list of strings from an environment variable.
+* - Uses ',' as the delimiter.
+* - Trims leading and trailing whitespace from each entry.
+* - Excludes empty entries.
+* - Returns `undefined` if the environment variable is empty or contains only whitespace.
+* - Returns an empty array if all entries are empty or whitespace.
+*
+* @param {string} key - The name of the environment variable to retrieve.
+* @returns {string[] | undefined} - The list of strings or `undefined`.
+*/
+function getStringListFromEnv(key) {
+	return getStringFromEnv(key)?.split(",").map((v) => v.trim()).filter((s) => s !== "");
+}
+//#endregion
+
+
+//# sourceMappingURL=environment.mjs.map
+// EXTERNAL MODULE: ./node_modules/@opentelemetry/semantic-conventions/build/src/index.js
+var build_src = __nccwpck_require__(13695);
+;// CONCATENATED MODULE: ./node_modules/@opentelemetry/resources/dist/detectors/EnvDetector.mjs
+
+
+
+//#region src/detectors/EnvDetector.ts
+/**
+* EnvDetector can be used to detect the presence of and create a Resource
+* from the OTEL_RESOURCE_ATTRIBUTES environment variable.
+*/
+var EnvDetector = class {
+	_MAX_LENGTH = 255;
+	_COMMA_SEPARATOR = ",";
+	_LABEL_KEY_VALUE_SPLITTER = "=";
+	/**
+	* Returns a {@link Resource} populated with attributes from the
+	* OTEL_RESOURCE_ATTRIBUTES environment variable. Note this is an async
+	* function to conform to the Detector interface.
+	*
+	* @param config The resource detection config
+	*/
+	detect(_config) {
+		const attributes = {};
+		const rawAttributes = getStringFromEnv("OTEL_RESOURCE_ATTRIBUTES");
+		const serviceName = getStringFromEnv("OTEL_SERVICE_NAME");
+		if (rawAttributes) try {
+			const parsedAttributes = this._parseResourceAttributes(rawAttributes);
+			Object.assign(attributes, parsedAttributes);
+		} catch (e) {
+			src.diag.debug(`EnvDetector failed: ${e instanceof Error ? e.message : e}`);
+		}
+		if (serviceName) attributes[build_src.ATTR_SERVICE_NAME] = serviceName;
+		return { attributes };
+	}
+	/**
+	* Creates an attribute map from the OTEL_RESOURCE_ATTRIBUTES environment
+	* variable.
+	*
+	* OTEL_RESOURCE_ATTRIBUTES: A comma-separated list of attributes in the
+	* format "key1=value1,key2=value2". The ',' and '=' characters in keys
+	* and values MUST be percent-encoded. Other characters MAY be percent-encoded.
+	*
+	* Per the spec, on any error (e.g., decoding failure), the entire environment
+	* variable value is discarded.
+	*
+	* @param rawEnvAttributes The resource attributes as a comma-separated list
+	* of key/value pairs.
+	* @returns The parsed resource attributes.
+	* @throws Error if parsing fails (caller handles by discarding all attributes)
+	*/
+	_parseResourceAttributes(rawEnvAttributes) {
+		if (!rawEnvAttributes) return {};
+		const attributes = {};
+		const rawAttributes = rawEnvAttributes.split(this._COMMA_SEPARATOR).filter((attr) => attr.trim() !== "");
+		for (const rawAttribute of rawAttributes) {
+			const keyValuePair = rawAttribute.split(this._LABEL_KEY_VALUE_SPLITTER);
+			if (keyValuePair.length !== 2) throw new Error(`Invalid format for OTEL_RESOURCE_ATTRIBUTES: "${rawAttribute}". Expected format: key=value. The ',' and '=' characters must be percent-encoded in keys and values.`);
+			const [rawKey, rawValue] = keyValuePair;
+			const key = rawKey.trim();
+			const value = rawValue.trim();
+			if (key.length === 0) throw new Error(`Invalid OTEL_RESOURCE_ATTRIBUTES: empty attribute key in "${rawAttribute}".`);
+			let decodedKey;
+			let decodedValue;
+			try {
+				decodedKey = decodeURIComponent(key);
+				decodedValue = decodeURIComponent(value);
+			} catch (e) {
+				throw new Error(`Failed to percent-decode OTEL_RESOURCE_ATTRIBUTES entry "${rawAttribute}": ${e instanceof Error ? e.message : e}`, { cause: e });
+			}
+			if (decodedKey.length > this._MAX_LENGTH) throw new Error(`Attribute key exceeds the maximum length of ${this._MAX_LENGTH} characters: "${decodedKey}".`);
+			if (decodedValue.length > this._MAX_LENGTH) throw new Error(`Attribute value exceeds the maximum length of ${this._MAX_LENGTH} characters for key "${decodedKey}".`);
+			attributes[decodedKey] = decodedValue;
+		}
+		return attributes;
+	}
+};
+const envDetector = new EnvDetector();
+//#endregion
+
+
+//# sourceMappingURL=EnvDetector.mjs.map
 // EXTERNAL MODULE: ./node_modules/@opentelemetry/exporter-metrics-otlp-proto/build/src/index.js
 var exporter_metrics_otlp_proto_build_src = __nccwpck_require__(8458);
 // EXTERNAL MODULE: ./node_modules/@opentelemetry/sdk-metrics/build/src/index.js
@@ -85663,7 +87271,7 @@ const initializeMeter = (exporter) => {
                     exportIntervalMillis: 24 * 60 * 60 * 1000 // 24 hours
                 })
             ],
-            resource: (0,build_src.detectResources)({ detectors: [build_src.envDetector] })
+            resource: detectResources({ detectors: [envDetector] })
         });
     }
     else {
@@ -85677,7 +87285,7 @@ const initializeMeter = (exporter) => {
 const initializeTracer = (exporter) => {
     if (src_settings.FeatureFlagTrace) {
         traceProvider = new index_shim/* BasicTracerProvider */.l({
-            resource: (0,build_src.detectResources)({ detectors: [build_src.envDetector] }),
+            resource: detectResources({ detectors: [envDetector] }),
             spanProcessors: [
                 new index_shim/* BatchSpanProcessor */.J(exporter || new exporter_trace_otlp_proto_build_src/* OTLPTraceExporter */.Q({}))
             ]
