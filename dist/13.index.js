@@ -1,9 +1,9 @@
-export const id = 13;
-export const ids = [13];
-export const modules = {
+export const __webpack_esm_id__ = 13;
+export const __webpack_esm_ids__ = [13];
+export const __webpack_esm_modules__ = {
 
-/***/ 31223:
-/***/ ((__unused_webpack_module, exports, __webpack_require__) => {
+/***/ 31223
+(__unused_webpack_module, exports, __webpack_require__) {
 
 
 /*
@@ -17,10 +17,10 @@ const util = __webpack_require__(39023);
 exports.execAsync = util.promisify(child_process.exec);
 //# sourceMappingURL=execAsync.js.map
 
-/***/ }),
+/***/ },
 
-/***/ 80013:
-/***/ ((__unused_webpack_module, exports, __webpack_require__) => {
+/***/ 80013
+(__unused_webpack_module, exports, __webpack_require__) {
 
 
 /*
@@ -31,7 +31,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.getMachineId = void 0;
 const process = __webpack_require__(932);
 const execAsync_1 = __webpack_require__(31223);
-const api_1 = __webpack_require__(63914);
+const api_1 = __webpack_require__(91408);
 async function getMachineId() {
     const args = 'QUERY HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid';
     let command = '%windir%\\System32\\REG.exe';
@@ -53,7 +53,7 @@ async function getMachineId() {
 exports.getMachineId = getMachineId;
 //# sourceMappingURL=getMachineId-win.js.map
 
-/***/ })
+/***/ }
 
 };
 

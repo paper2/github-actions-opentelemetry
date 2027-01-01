@@ -1,9 +1,9 @@
-export const id = 320;
-export const ids = [320];
-export const modules = {
+export const __webpack_esm_id__ = 320;
+export const __webpack_esm_ids__ = [320];
+export const __webpack_esm_modules__ = {
 
-/***/ 74320:
-/***/ ((__unused_webpack_module, exports, __webpack_require__) => {
+/***/ 74320
+(__unused_webpack_module, exports, __webpack_require__) {
 
 
 /*
@@ -12,7 +12,7 @@ export const modules = {
  */
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.getMachineId = void 0;
-const api_1 = __webpack_require__(63914);
+const api_1 = __webpack_require__(91408);
 async function getMachineId() {
     api_1.diag.debug('could not read machine-id: unsupported platform');
     return undefined;
@@ -20,7 +20,7 @@ async function getMachineId() {
 exports.getMachineId = getMachineId;
 //# sourceMappingURL=getMachineId-unsupported.js.map
 
-/***/ })
+/***/ }
 
 };
 
