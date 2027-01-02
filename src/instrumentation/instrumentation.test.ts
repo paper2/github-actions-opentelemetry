@@ -8,7 +8,7 @@ import {
 import { opentelemetryAllDisable } from '../utils/opentelemetry-all-disable.js'
 import * as opentelemetry from '@opentelemetry/api'
 import settings from '../settings.js'
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base'
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace'
 import {
   InMemoryMetricExporter,
   AggregationTemporality

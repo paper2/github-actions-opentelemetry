@@ -8,13 +8,13 @@ import {
 import * as opentelemetry from '@opentelemetry/api'
 import {
   SpanExporter,
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor
-} from '@opentelemetry/sdk-trace-base'
+} from '@opentelemetry/sdk-trace'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
 import settings from '../settings.js'
 
-let traceProvider: BasicTracerProvider
+let traceProvider: TracerProvider
 let meterProvider: MeterProvider
 
 export const initialize = (
@@ -56,14 +56,16 @@ const initializeMeter = (exporter?: PushMetricExporter): void => {
 
 const initializeTracer = (exporter?: SpanExporter): void => {
   if (settings.FeatureFlagTrace) {
-    traceProvider = new BasicTracerProvider({
+    traceProvider = new TracerProvider({
       resource: detectResources({ detectors: [envDetector] }),
       spanProcessors: [
-        new BatchSpanProcessor(exporter || new OTLPTraceExporter({}))
+        new BatchSpanProcessor({
+          exporter: exporter || new OTLPTraceExporter({})
+        })
       ]
     })
   } else {
-    traceProvider = new BasicTracerProvider()
+    traceProvider = new TracerProvider()
   }
   const result = opentelemetry.trace.setGlobalTracerProvider(traceProvider)
   if (!result) {

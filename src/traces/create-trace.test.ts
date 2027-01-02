@@ -1,9 +1,6 @@
 import { describe, test, expect, afterEach, beforeEach } from 'vitest'
 import { WorkflowResults } from '../github/index.js'
-import {
-  InMemorySpanExporter,
-  ReadableSpan
-} from '@opentelemetry/sdk-trace-base'
+import { InMemorySpanExporter, ReadableSpan } from '@opentelemetry/sdk-trace'
 import { opentelemetryAllDisable } from '../utils/opentelemetry-all-disable.js'
 import { initialize, forceFlush } from '../instrumentation/index.js'
 import { createTrace } from './create-trace.js'
